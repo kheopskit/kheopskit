@@ -36,7 +36,7 @@
 	"license": "ISC",
 	"packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975",
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.8",
+		"@biomejs/biome": "^2.6.9",
 		"@changesets/changelog-github": "^1.0.1",
 		"@changesets/cli": "^3.0.3",
 		"@playwright/test": "^1.65.1",
@@ -48,7 +48,7 @@
 		"simple-git-hooks": "^2.14.0",
 		"tsdown": "^0.23.7",
 		"typescript": "~7.0.2",
-		"vitest": "^5.1.1"
+		"vitest": "^5.1.2"
 	},
 	"dependencies": {
 		"@kheopskit/core": "workspace:*",
