@@ -16,7 +16,7 @@ permissions:
   tsdown:
     skills: false
 overrides:
-  # @reown/appkit 2.0.0 network .d.ts files copy viem's Chain type from viem <2.57.17 and stop matching AppKitNetwork on newer viem (reown-com/appkit#5847)
+  # @reown/appkit 2.0.0 network .d.ts files copy viem's Chain type from viem <2.57.17 and stop matching AppKitNetwork on newer viem; fixed upstream in reown-com/appkit#5847, drop this pin once an appkit release after 2.0.0 ships it
   viem: 2.57.16
   # GHSA-ggr8-5vv4-36mx: write-package@7.2.0 (via @polkadot-api/cli) requires deepmerge-ts ^7.1.0
   "deepmerge-ts@<8.0.0": ^8.0.0
