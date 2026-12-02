@@ -137,6 +137,50 @@ describe("getSolanaWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	describe("when standard:connect answers accounts the wallet does not list yet", () => {
+		const answeringWallet = (withEvents: boolean) => {
+			const standardWallet = createMockStandardWallet("Phantom");
+			const answer = { accounts: [{ address: "Alice" }] };
+			return {
+				...standardWallet,
+				features: {
+					...standardWallet.features,
+					"standard:connect": { version: "1.0.0", connect: async () => answer },
+					...(withEvents
+						? { "standard:events": { version: "1.0.0", on: () => () => {} } }
+						: {}),
+				},
+			};
+		};
+
+		const connectedAfter = async (withEvents: boolean, ms: number) => {
+			vi.useFakeTimers();
+			try {
+				mockState.wallets = [answeringWallet(withEvents)];
+				const { getSolanaWallets$ } = await importWallets();
+				let latest: SolanaWallet[] = [];
+				const sub = getSolanaWallets$(mockStore).subscribe((w) => {
+					latest = w;
+				});
+				latest[0]?.connect().catch(() => {});
+				await vi.advanceTimersByTimeAsync(ms);
+				sub.unsubscribe();
+				return latest[0]?.isConnected;
+			} finally {
+				vi.useRealTimers();
+			}
+		};
+
+		it("stays connecting for up to 2 seconds while the wallet never lists them", async () => {
+			expect(await connectedAfter(true, 1_999)).toBe(false);
+			expect(await connectedAfter(true, 2_000)).toBe(true);
+		});
+
+		it("connects at once when the wallet cannot report account changes", async () => {
+			expect(await connectedAfter(false, 0)).toBe(true);
+		});
+	});
+
 	it("clears cached account observables when a wallet disconnects", async () => {
 		const standardWallet = createMockStandardWallet("Phantom");
 		mockState.wallets = [standardWallet];

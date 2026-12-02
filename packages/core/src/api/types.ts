@@ -58,8 +58,10 @@ export type ConnectOptions = {
 	/**
 	 * Ends this caller's wait for the platform's answer: its promise rejects
 	 * with a `KheopskitError` of code `ABORTED`. An abort after the platform
-	 * has granted the connect changes nothing, and a Polkadot extension counts
-	 * as granted only once its account list has been read. Other callers
+	 * has granted the connect changes nothing. A Polkadot extension counts as
+	 * granted only once its account list has been read, and a Solana wallet
+	 * whose `standard:connect` answers accounts only once it lists them (or
+	 * 2 seconds later). Other callers
 	 * sharing the attempt keep waiting. The extension's own prompt may stay
 	 * open: nothing can withdraw it from the page. A Polkadot `connect()`
 	 * started while that prompt is open waits for it instead of asking again,
