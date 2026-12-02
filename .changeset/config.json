@@ -5,6 +5,7 @@
 		{ "repo": "kheopskit/kheopskit" }
 	],
 	"commit": false,
+	"format": false,
 	"access": "public",
 	"baseBranch": "main",
 	"updateInternalDependencies": "patch",
