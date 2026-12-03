@@ -11,22 +11,20 @@ import type { WalletId } from "../utils/WalletId";
 import type { KheopskitStore } from "./store";
 import type { BaseWallet, KheopskitConfig } from "./types";
 
-// One attempt per wallet: wallets$ re-emits on every other wallet's change, and
-// retrying a wallet that answered with an error would show it connecting again.
 export const createReconnectPolicy = () => {
-	const ended = new Set<string>();
+	const settledWalletIds = new Set<string>();
 
 	const attempt = async (
 		walletId: string,
 		connect: () => Promise<unknown>,
 	): Promise<void> => {
-		if (ended.has(walletId)) return;
-		ended.add(walletId);
+		if (settledWalletIds.has(walletId)) return;
+		settledWalletIds.add(walletId);
 		await connect();
 	};
 
 	const settle = (walletId: string) => {
-		ended.add(walletId);
+		settledWalletIds.add(walletId);
 	};
 
 	return { attempt, settle };

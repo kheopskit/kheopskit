@@ -492,8 +492,9 @@ A reconnect opens no connect prompt while the site stays authorised in the
 extension. When the authorisation was revoked the extension prompts once; a
 refusal forgets the wallet (it leaves the remembered list), so the next load
 stays silent. Any other failure sets `wallet.error` and keeps the wallet
-remembered for the next load, without another attempt in this one. A manual `connect()` or `disconnect()` on a remembered wallet ends its
-automatic reconnect for the session. A `disconnect()` while the automatic
+remembered for the next load, without another attempt in this one. A manual
+`connect()` or `disconnect()` on a remembered wallet ends its automatic
+reconnect for the session. A `disconnect()` while the automatic
 reconnect still waits for the extension aborts it and forgets the wallet, so
 the next load does not reconnect it. Automatic reconnect also ends when the
 wallet disappears mid-attempt; the wallet stays remembered for the next load.
