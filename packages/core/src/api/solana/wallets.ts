@@ -3,6 +3,7 @@ import type { Wallet as WalletStandardWallet } from "@wallet-standard/base";
 import type {
 	StandardConnectFeature,
 	StandardDisconnectFeature,
+	StandardEventsFeature,
 } from "@wallet-standard/features";
 import { Observable, shareReplay } from "rxjs";
 import { clearCachedObservablesByPrefix } from "../../utils/getCachedObservable";
@@ -19,6 +20,26 @@ import type { SolanaInjectedWallet } from "./types";
 
 type ConnectApi = StandardConnectFeature["standard:connect"];
 type DisconnectApi = StandardDisconnectFeature["standard:disconnect"];
+type EventsApi = StandardEventsFeature["standard:events"];
+
+const ACCOUNTS_LISTED_TIMEOUT_MS = 2_000;
+
+const untilWalletListsAccounts = (wallet: WalletStandardWallet) =>
+	new Promise<void>((resolve) => {
+		const events = (wallet.features as Record<string, unknown>)[
+			"standard:events"
+		] as EventsApi | undefined;
+		const done = () => {
+			clearTimeout(timeout);
+			off?.();
+			resolve();
+		};
+		const timeout = setTimeout(done, ACCOUNTS_LISTED_TIMEOUT_MS);
+		const off = events?.on("change", () => {
+			if (wallet.accounts.length) done();
+		});
+		if (!off) done();
+	});
 
 const SOLANA_NAMESPACE_PREFIX = "solana:";
 
@@ -78,7 +99,14 @@ export const getSolanaWallets$ = (store: KheopskitStore) =>
 					{ walletId },
 				);
 
-			await feature.connect();
+			const answer: { accounts?: unknown } | undefined =
+				await feature.connect();
+			if (
+				Array.isArray(answer?.accounts) &&
+				answer.accounts.length &&
+				!wallet.accounts.length
+			)
+				await untilWalletListsAccounts(wallet);
 		},
 		isUserRejection: (error) =>
 			isEip1193UserRejection(error) || isRefusalMessage(error),

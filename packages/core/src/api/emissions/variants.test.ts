@@ -406,10 +406,6 @@ describeVariants(
 			bob: "Bob",
 		}).scenarios,
 	{
-		"a connect the user approves": {
-			issue: 202,
-			variants: ['changeOnConnect: "after resolving"'],
-		},
 		"a disconnect from the app": {
 			issue: 197,
 			except: [
