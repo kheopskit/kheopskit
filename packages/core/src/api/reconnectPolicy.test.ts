@@ -6,8 +6,8 @@ describe("createReconnectPolicy", () => {
 		const policy = createReconnectPolicy();
 		const connect = vi.fn().mockResolvedValue(undefined);
 
-		await expect(policy.attempt("w1", connect)).resolves.toBe(true);
-		await expect(policy.attempt("w1", connect)).resolves.toBe(false);
+		await policy.attempt("w1", connect);
+		await policy.attempt("w1", connect);
 		expect(connect).toHaveBeenCalledTimes(1);
 	});
 
@@ -22,20 +22,19 @@ describe("createReconnectPolicy", () => {
 		);
 
 		const first = policy.attempt("w1", connect);
-		// While the first attempt is in flight, a second one must not start.
-		await expect(policy.attempt("w1", connect)).resolves.toBe(false);
+		await policy.attempt("w1", connect);
 		expect(connect).toHaveBeenCalledTimes(1);
 
 		release();
-		await expect(first).resolves.toBe(true);
+		await first;
 	});
 
 	it("tracks wallets independently", async () => {
 		const policy = createReconnectPolicy();
 		const connect = vi.fn().mockResolvedValue(undefined);
 
-		await expect(policy.attempt("w1", connect)).resolves.toBe(true);
-		await expect(policy.attempt("w2", connect)).resolves.toBe(true);
+		await policy.attempt("w1", connect);
+		await policy.attempt("w2", connect);
 		expect(connect).toHaveBeenCalledTimes(2);
 	});
 
@@ -44,40 +43,17 @@ describe("createReconnectPolicy", () => {
 		const connect = vi.fn().mockRejectedValue(new Error("denied"));
 
 		await expect(policy.attempt("w1", connect)).rejects.toThrow("denied");
-		await expect(policy.attempt("w1", connect)).resolves.toBe(false);
+		await policy.attempt("w1", connect);
 		expect(connect).toHaveBeenCalledTimes(1);
 	});
-});
 
-describe("createReconnectPolicy settlement", () => {
-	it("never attempts a settled wallet again, even with attempts left", async () => {
-		const policy = createReconnectPolicy({ maxAttempts: 3 });
-		const connect = vi.fn().mockRejectedValue(new Error("refused"));
-
-		await expect(policy.attempt("w1", connect)).rejects.toThrow("refused");
-		policy.settle("w1");
-
-		expect(policy.shouldAttempt("w1")).toBe(false);
-		await expect(policy.attempt("w1", connect)).resolves.toBe(false);
-		expect(connect).toHaveBeenCalledTimes(1);
-		expect(policy.shouldAttempt("w2")).toBe(true);
-	});
-
-	it("a settle during a pending attempt outlives the attempt's failure", async () => {
-		const policy = createReconnectPolicy({ maxAttempts: 3 });
-		let reject!: (error: Error) => void;
-		const attempt = policy.attempt(
-			"w1",
-			() =>
-				new Promise<void>((_, rej) => {
-					reject = rej;
-				}),
-		);
+	it("never attempts a settled wallet, and leaves other wallets attemptable", async () => {
+		const policy = createReconnectPolicy();
+		const connect = vi.fn().mockResolvedValue(undefined);
 
 		policy.settle("w1");
-		reject(new Error("locked"));
-		await expect(attempt).rejects.toThrow("locked");
-
-		expect(policy.shouldAttempt("w1")).toBe(false);
+		await policy.attempt("w1", connect);
+		await policy.attempt("w2", connect);
+		expect(connect.mock.calls).toHaveLength(1);
 	});
 });

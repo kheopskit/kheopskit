@@ -171,7 +171,7 @@ describe("getWallets$ auto-reconnect", () => {
 		]).toEqual(["connected", true]);
 	});
 
-	it("a reconnect that fails sets error and keeps the wallet remembered", async () => {
+	it("a reconnect that fails sets error, keeps the wallet remembered and is not retried on a later discovery change", async () => {
 		const consoleError = vi
 			.spyOn(console, "error")
 			.mockImplementation(() => {});
@@ -189,7 +189,7 @@ describe("getWallets$ auto-reconnect", () => {
 
 		sources$.next([{ id: walletA }, { id: walletB }]);
 		await flush();
-		expect(connectedIds(connect.mock.calls)).toEqual([walletA, walletA]);
+		expect(connectedIds(connect.mock.calls)).toEqual([walletA]);
 	});
 
 	it("a reconnect the user rejects forgets the wallet and never retries", async () => {

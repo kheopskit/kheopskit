@@ -283,8 +283,7 @@ over a longer grace period, so an app that raises `hydrationGracePeriod` sets
 - A wallet that reconnects without sharing any account with the site settles
   as soon as it answers. Its cached accounts leave the list when hydration
   ends.
-- A failed reconnect ends that wallet's wait, even when the reconnect policy
-  still permits a retry.
+- A failed reconnect ends that wallet's wait.
 - A prompt the extension opens for a revoked site holds hydration until the
   user answers or `hydrationTimeout` elapses.
 - "Its account list has been read" relies on a signal that the built-in
@@ -358,10 +357,9 @@ the previous cache had it, until its reconnect starts.
 A reconnect opens no connect prompt while the site stays authorised in the
 extension. When the authorisation was revoked, the extension prompts once. A
 refusal (`USER_REJECTED`) forgets the wallet, so the next load stays silent.
-Any other failure sets `wallet.error` and keeps the wallet remembered.
-Kheopskit retries it on the next change to the wallet list (a wallet discovered
-or removed, or any wallet's status changing), 3 attempts in total. If the list
-never changes again, no retry runs. A manual `connect()` or `disconnect()` on a
+Any other failure sets `wallet.error` and keeps the wallet remembered for the
+next load, without another attempt in this one. A wallet that is not injected
+yet is attempted once it appears. A manual `connect()` or `disconnect()` on a
 remembered wallet ends its automatic reconnect for the session. A
 `disconnect()` while the automatic reconnect still waits for the extension
 aborts it and forgets the wallet, so the next load does not reconnect it.

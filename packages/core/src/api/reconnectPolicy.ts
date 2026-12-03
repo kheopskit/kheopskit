@@ -11,58 +11,25 @@ import type { WalletId } from "../utils/WalletId";
 import type { KheopskitStore } from "./store";
 import type { BaseWallet, KheopskitConfig } from "./types";
 
-// `maxAttempts` caps retries: wallets$ re-emits on every discovery change, so a
-// connect that always rejects would otherwise be re-attempted on each one.
-export type ReconnectPolicyOptions = {
-	/** @default 3 */
-	maxAttempts?: number;
-};
-
-type ReconnectAttemptState =
-	| { kind: "pending" }
-	| { kind: "reconnected" }
-	| { kind: "settled" }
-	| { kind: "failed"; attempts: number };
-
-export const createReconnectPolicy = ({
-	maxAttempts = 3,
-}: ReconnectPolicyOptions = {}) => {
-	const states = new Map<string, ReconnectAttemptState>();
-
-	const shouldAttempt = (walletId: string): boolean => {
-		const state = states.get(walletId);
-		if (!state) return true;
-		return state.kind === "failed" && state.attempts < maxAttempts;
-	};
+// One attempt per wallet: wallets$ re-emits on every other wallet's change, and
+// retrying a wallet that answered with an error would show it connecting again.
+export const createReconnectPolicy = () => {
+	const ended = new Set<string>();
 
 	const attempt = async (
 		walletId: string,
 		connect: () => Promise<unknown>,
-	): Promise<boolean> => {
-		if (!shouldAttempt(walletId)) return false;
-
-		const before = states.get(walletId);
-		states.set(walletId, { kind: "pending" });
-		const recordOutcome = (outcome: ReconnectAttemptState) => {
-			if (states.get(walletId)?.kind !== "settled")
-				states.set(walletId, outcome);
-		};
-		try {
-			await connect();
-			recordOutcome({ kind: "reconnected" });
-			return true;
-		} catch (err) {
-			const attempts = before?.kind === "failed" ? before.attempts + 1 : 1;
-			recordOutcome({ kind: "failed", attempts });
-			throw err;
-		}
+	): Promise<void> => {
+		if (ended.has(walletId)) return;
+		ended.add(walletId);
+		await connect();
 	};
 
 	const settle = (walletId: string) => {
-		states.set(walletId, { kind: "settled" });
+		ended.add(walletId);
 	};
 
-	return { shouldAttempt, attempt, settle };
+	return { attempt, settle };
 };
 
 // Shared by the first-frame snapshot and the live attempt: both must evaluate
