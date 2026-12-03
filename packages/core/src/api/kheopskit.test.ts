@@ -1047,7 +1047,7 @@ describe("kheopskitRun$ hydration end", () => {
 		]);
 	});
 
-	it("a failure after grace and load ends hydration although the policy still permits a retry, and the retry lands on the live wallet", async () => {
+	it("a failure after grace and load ends hydration, and a later discovery change does not retry it", async () => {
 		setReadyState("interactive");
 		const fake = heldTalisman([ALICE]);
 		const store = memoryStore();
@@ -1068,19 +1068,12 @@ describe("kheopskitRun$ hydration end", () => {
 
 		install({ name: "subwallet-js", accounts: [] });
 		await vi.advanceTimersByTimeAsync(600);
-		const retrying = walletIn(states, talisman);
+		const after = walletIn(states, talisman);
 		expect([
-			retrying?.status,
-			retrying?.isPlaceholder,
+			after?.status,
+			after?.error?.code,
 			fake.enableCalls().length,
-		]).toEqual(["connecting", false, 2]);
-		fake.resolveEnable();
-		await vi.advanceTimersByTimeAsync(10);
-		expect([
-			walletIn(states, talisman)?.status,
-			states.at(-1)?.isHydrating,
-			states.at(-1)?.accounts.map((a) => [a.isPlaceholder, a.address]),
-		]).toEqual(["connected", false, [[false, ALICE.address]]]);
+		]).toEqual(["disconnected", "CONNECT_FAILED", 1]);
 	});
 
 	it("hydration ends when the reconnect fails", async () => {

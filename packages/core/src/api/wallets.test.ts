@@ -375,15 +375,15 @@ describe("getWallets$ auto-reconnect", () => {
 		};
 	};
 
-	it("an auto-reconnect that fails with nobody joining it is retried on the next discovery change", async () => {
+	it("an auto-reconnect the wallet answers with an error is not retried on later discovery changes and stays remembered", async () => {
 		const result = await autoReconnectAnsweredAfterTwoDiscoveryChanges({
 			manualConnect: false,
 			answer: (attempt) => attempt.reject(new Error("locked")),
 		});
 		expect(result).toEqual({
 			manual: "none",
-			calls: [walletA, walletA],
-			status: "connecting",
+			calls: [walletA],
+			status: "disconnected",
 			remembered: [walletA],
 		});
 	});

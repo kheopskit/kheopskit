@@ -391,7 +391,7 @@ describe("kheopskit$ emissions for a user with Talisman, SubWallet, MetaMask and
 			]);
 		});
 
-		it("after Talisman's Disconnect All on every platform, Talisman's Polkadot reconnect fails and is retried on other wallets' emissions (#199), and its Solana reconnect opens a prompt (#198)", async () => {
+		it("after Talisman's Disconnect All on every platform, Talisman's Polkadot reconnect fails once and stays disconnected while other wallets land, and its Solana reconnect opens a prompt (#198)", async () => {
 			const { talisman } = installWallets();
 			const page = await reloadedPage(() => {
 				talisman.polkadot.disconnectAll();
@@ -401,19 +401,16 @@ describe("kheopskit$ emissions for a user with Talisman, SubWallet, MetaMask and
 			});
 
 			const failed: Shows = { "Talisman/polkadot": "failed, accounts cached" };
-			const retrying: Shows = { "Talisman/polkadot": "reconnecting" };
 			expect(page.frames).toEqual([
 				frame(DISCOVERING_HYDRATING, "reconnecting"),
 				...changes(DISCOVERING_HYDRATING, "reconnecting", {}, [
 					failed,
-					{ ...retrying, "Phantom/solana": "connected" },
+					{ "Phantom/solana": "connected" },
 					{ "SubWallet/polkadot": "connected" },
 					{ "MetaMask/ethereum": "connected" },
 					{ "Phantom/ethereum": "connected" },
-					failed,
-					{ ...retrying, "SubWallet/ethereum": "connected" },
+					{ "SubWallet/ethereum": "connected" },
 					{ "Talisman/ethereum": "connected, accounts cached" },
-					failed,
 				]),
 				frame(HYDRATING, "connected", {
 					...failed,
