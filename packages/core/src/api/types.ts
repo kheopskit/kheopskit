@@ -517,12 +517,7 @@ export type KheopskitConfig<
 	 * - A wallet that reconnects without sharing any account with the site
 	 *   settles as soon as it answers; its cached accounts leave the list when
 	 *   hydration ends.
-	 * - A failed reconnect ends that wallet's wait, even when the reconnect
-	 *   policy still permits a retry. A retry runs only when the wallet list next
-	 *   changes (a wallet discovered or removed, or any wallet's status, error
-	 *   or name changing), which may never happen, so waiting for it would
-	 *   hold most failed reconnects until `hydrationTimeout`. A retry that
-	 *   does run shows on the live wallet's `status`, not as a placeholder.
+	 * - A failed reconnect ends that wallet's wait.
 	 * - A prompt the extension opens for a revoked site holds hydration until
 	 *   the user answers or `hydrationTimeout` elapses.
 	 *

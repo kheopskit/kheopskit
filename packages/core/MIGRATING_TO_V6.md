@@ -491,10 +491,11 @@ remembered list, whatever `autoReconnect` says.
 A reconnect opens no connect prompt while the site stays authorised in the
 extension. When the authorisation was revoked the extension prompts once; a
 refusal forgets the wallet (it leaves the remembered list), so the next load
-stays silent. Any other failure sets `wallet.error`, keeps the wallet
-remembered and is retried on the next change to the wallet list, 3 attempts in
-total. A manual `connect()` or `disconnect()` on a remembered wallet ends its
-automatic reconnect for the session. A `disconnect()` while the automatic
+stays silent. Any other failure sets `wallet.error` and ends automatic
+reconnect for that wallet in the current `kheopskit$` run. The wallet stays
+remembered and can reconnect automatically when a new run starts. A manual
+`connect()` or `disconnect()` on a remembered wallet ends its automatic
+reconnect for the session. A `disconnect()` while the automatic
 reconnect still waits for the extension aborts it and forgets the wallet, so
 the next load does not reconnect it. Automatic reconnect also ends when the
 wallet disappears mid-attempt; the wallet stays remembered for the next load.
@@ -761,12 +762,7 @@ now lists none holds hydration until `hydrationTimeout`.
 - A wallet that reconnects without sharing any account with the site settles
   as soon as it answers; its cached accounts leave the list when hydration
   ends.
-- A failed reconnect ends that wallet's wait, even when the reconnect policy
-  still permits a retry. A retry runs only on the next change to the wallet
-  list (a wallet discovered or removed, or any wallet's status changing), which
-  may never happen, so waiting
-  for it would hold most failed reconnects until `hydrationTimeout`. A retry
-  that does run shows on the live wallet's `status`, not as a placeholder.
+- A failed reconnect ends that wallet's wait.
 - A prompt the extension opens for a revoked site holds hydration until the
   user answers or `hydrationTimeout` elapses. After a refusal the wallet is
   forgotten, so the next load opens no prompt.
