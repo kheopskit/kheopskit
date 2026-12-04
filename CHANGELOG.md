@@ -1,5 +1,16 @@
 # kheopskit
 
+## 6.0.5
+
+### Patch Changes
+
+- [#225](https://github.com/kheopskit/kheopskit/pull/225) [`ef1e2f7`](https://github.com/kheopskit/kheopskit/commit/ef1e2f7cf27606121f067439fc6a389136837632) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: a remembered wallet whose automatic reconnect fails (`CONNECT_FAILED`, for example Talisman rejecting `enable()` after "Disconnect All") shows `disconnected` with its `error`. It gets no further automatic attempts during the current `kheopskit$` run, so changes to other wallets no longer make it flicker back to `connecting`. The wallet stays remembered and can reconnect automatically when a new run starts. A wallet that is not injected yet is still reconnected once it appears.
+
+- [#223](https://github.com/kheopskit/kheopskit/pull/223) [`9b1233b`](https://github.com/kheopskit/kheopskit/commit/9b1233b9f57d016fb8311f398833f8e6940bf91e) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: a Solana wallet's accounts show in the same `kheopskit$` emission that shows it connected, even when the wallet lists its accounts only after `standard:connect` resolves, instead of one emission later. When `standard:connect` answers accounts the wallet doesn't list yet, the connect now waits until the wallet lists them, for at most 2 seconds.
+- Updated dependencies [[`ef1e2f7`](https://github.com/kheopskit/kheopskit/commit/ef1e2f7cf27606121f067439fc6a389136837632), [`9b1233b`](https://github.com/kheopskit/kheopskit/commit/9b1233b9f57d016fb8311f398833f8e6940bf91e)]:
+  - @kheopskit/core@6.0.5
+  - @kheopskit/react@6.0.5
+
 ## 6.0.4
 
 ### Patch Changes
