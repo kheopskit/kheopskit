@@ -4,4 +4,4 @@
 "@kheopskit/react": patch
 ---
 
-Fixed: a remembered wallet whose automatic reconnect fails (`CONNECT_FAILED`, for example Talisman rejecting `enable()` after "Disconnect All") stays `disconnected` with its `error` for the rest of the page load, instead of being retried up to 3 times as other wallets change and flickering back to `connecting` each time. The wallet stays remembered, so the next load tries again. A wallet that is not injected yet is still reconnected once it appears.
+Fixed: a remembered wallet whose automatic reconnect fails (`CONNECT_FAILED`, for example Talisman rejecting `enable()` after "Disconnect All") shows `disconnected` with its `error`. It gets no further automatic attempts during the current `kheopskit$` run, so changes to other wallets no longer make it flicker back to `connecting`. The wallet stays remembered and can reconnect automatically when a new run starts. A wallet that is not injected yet is still reconnected once it appears.

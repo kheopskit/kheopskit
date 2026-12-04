@@ -357,8 +357,9 @@ the previous cache had it, until its reconnect starts.
 A reconnect opens no connect prompt while the site stays authorised in the
 extension. When the authorisation was revoked, the extension prompts once. A
 refusal (`USER_REJECTED`) forgets the wallet, so the next load stays silent.
-Any other failure sets `wallet.error` and keeps the wallet remembered for the
-next load, without another attempt in this one. A wallet that is not injected
+Any other failure sets `wallet.error` and ends automatic reconnect for that
+wallet in the current `kheopskit$` run. The wallet stays remembered and can
+reconnect automatically when a new run starts. A wallet that is not injected
 yet is attempted once it appears. A manual `connect()` or `disconnect()` on a
 remembered wallet ends its automatic reconnect for the session. A
 `disconnect()` while the automatic reconnect still waits for the extension
