@@ -191,6 +191,73 @@ describe("kheopskit$ emissions of a disconnect from the app", () => {
 	});
 });
 
+describe("kheopskit$ emissions of a disconnect from the app while a reload restores the wallet (#226)", () => {
+	const restoringPage = async (name: PlatformName) => {
+		const talisman = talismanOn(name);
+		(await talisman.connectedPage()).close();
+		const page = talisman.loadPage();
+		await vi.advanceTimersByTimeAsync(1);
+		return { ...talisman, page };
+	};
+
+	it.each(Object.keys(PLATFORMS) as PlatformName[])(
+		"on %s, shows the wallet disconnected without its cached accounts",
+		async (name) => {
+			const { wallet, page, shows, alice } = await restoringPage(name);
+			const from = page.frames.length;
+			expect(page.frames.at(-1)).toEqual({
+				isDiscovering: true,
+				isHydrating: true,
+				wallets: [shows("connected")],
+				accounts: [alice],
+			});
+
+			const disconnecting = page.wallet(wallet.label).disconnect();
+			await settle();
+			await disconnecting;
+
+			expect(page.frames.slice(from)).toEqual([
+				{
+					isDiscovering: true,
+					isHydrating: true,
+					wallets: [shows("disconnected")],
+					accounts: [],
+				},
+				{ isDiscovering: true, wallets: [shows("disconnected")], accounts: [] },
+				{ wallets: [shows("disconnected")], accounts: [] },
+			]);
+		},
+	);
+
+	it("on Solana, a disconnect Talisman refuses shows the wallet disconnected without its cached accounts, then connected with its accounts", async () => {
+		const { wallet, page, shows, alice } = await restoringPage("solana");
+		const from = page.frames.length;
+		wallet.refuseDisconnects("Disconnect failed");
+
+		const disconnecting = page.wallet(wallet.label).disconnect();
+		disconnecting.catch(() => {});
+		await settle();
+		await expect(disconnecting).rejects.toThrow("Disconnect failed");
+
+		expect(page.frames.slice(from)).toEqual([
+			{
+				isDiscovering: true,
+				isHydrating: true,
+				wallets: [shows("disconnected")],
+				accounts: [],
+			},
+			{
+				isDiscovering: true,
+				isHydrating: true,
+				wallets: [shows("connected")],
+				accounts: [alice],
+			},
+			{ isDiscovering: true, wallets: [shows("connected")], accounts: [alice] },
+			{ wallets: [shows("connected")], accounts: [alice] },
+		]);
+	});
+});
+
 describe("kheopskit$ emissions of a reload after Talisman's Disconnect All", () => {
 	const reloadAfterDisconnectAll = async (name: PlatformName) => {
 		const talisman = talismanOn(name);
