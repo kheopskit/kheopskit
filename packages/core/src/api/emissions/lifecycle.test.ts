@@ -229,6 +229,38 @@ describe("kheopskit$ emissions of a disconnect from the app while a reload resto
 		},
 	);
 
+	it("on Solana, a disconnect while Talisman's reconnect prompt is open shows the wallet disconnected without its cached accounts", async () => {
+		const { wallet, connectedPage, loadPage, shows, alice } =
+			talismanOn("solana");
+		(await connectedPage()).close();
+		wallet.disconnectAll();
+		wallet.answerPrompts("hold");
+		const page = loadPage();
+		await vi.advanceTimersByTimeAsync(1);
+		const from = page.frames.length;
+		expect(page.frames.at(-1)).toEqual({
+			isDiscovering: true,
+			isHydrating: true,
+			wallets: [shows("connecting")],
+			accounts: [`${alice} (cached)`],
+		});
+
+		const disconnecting = page.wallet(wallet.label).disconnect();
+		await settle();
+		await disconnecting;
+
+		expect(page.frames.slice(from)).toEqual([
+			{
+				isDiscovering: true,
+				isHydrating: true,
+				wallets: [shows("disconnected")],
+				accounts: [],
+			},
+			{ isDiscovering: true, wallets: [shows("disconnected")], accounts: [] },
+			{ wallets: [shows("disconnected")], accounts: [] },
+		]);
+	});
+
 	it("on Solana, a disconnect Talisman refuses shows the wallet disconnected without its cached accounts, then connected with its accounts", async () => {
 		const { wallet, page, shows, alice } = await restoringPage("solana");
 		const from = page.frames.length;
