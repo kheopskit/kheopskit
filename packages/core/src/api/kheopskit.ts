@@ -323,7 +323,10 @@ export const kheopskitRun$ = <
 					return {
 						config: kc,
 						wallets: [...wallets.items].sort(sortWallets).map(settleWithState),
-						accounts: [...accounts.items].sort(sortAccounts),
+						accounts: withoutCachedAccountsOfUserDisconnects(
+							accounts.items,
+							wallets.items,
+						).sort(sortAccounts),
 						isHydrating: wallets.isHydrating || accounts.isHydrating,
 						isDiscovering,
 					};
@@ -435,6 +438,20 @@ const asLive = <T extends object>(item: T): T & { isPlaceholder: false } => {
 };
 
 const noAnswerYet: AccountsFrame = { accounts: [], answered: [] };
+
+const withoutCachedAccountsOfUserDisconnects = (
+	accounts: BaseWalletAccount[],
+	wallets: (BaseWallet | WalletConnectWallet)[],
+): BaseWalletAccount[] => {
+	const disconnected = new Set(
+		wallets
+			.filter((w) => w.status === "disconnected" && w.error === undefined)
+			.map((w) => w.id),
+	);
+	return accounts.filter(
+		(a) => !a.isPlaceholder || !disconnected.has(a.walletId),
+	);
+};
 
 /**
  * A remembered wallet that reads disconnected without an error is still

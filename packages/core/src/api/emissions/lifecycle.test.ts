@@ -192,7 +192,7 @@ describe("kheopskit$ emissions of a disconnect from the app", () => {
 });
 
 describe("kheopskit$ emissions of a disconnect from the app while a reload restores the wallet (#226)", () => {
-	const restoringPage = async (name: PlatformName) => {
+	const restoringPage = async <Name extends PlatformName>(name: Name) => {
 		const talisman = talismanOn(name);
 		(await talisman.connectedPage()).close();
 		const page = talisman.loadPage();
