@@ -148,8 +148,10 @@ export type BaseWallet = {
 	 *   arrive in a later emission. No emission shows a disconnected wallet
 	 *   still listing live accounts, or a connected wallet listing the accounts
 	 *   of a previous connection. During hydration a wallet's cached
-	 *   placeholder accounts stay listed whatever its status. Another wallet's
-	 *   pending `eth_accounts` request never delays them. A `disconnect()` that
+	 *   placeholder accounts stay listed, even while a failed reconnect shows
+	 *   it disconnected, until the wallet shows `disconnected` without an
+	 *   `error`, as after a `disconnect()`. Another wallet's pending
+	 *   `eth_accounts` request never delays them. A `disconnect()` that
 	 *   completes while it waits for that state rejects it with `ABORTED`. If
 	 *   the platform's disconnect is still pending or refuses, it resolves once
 	 *   the state shows the wallet connected (today only Solana has a platform
@@ -567,7 +569,7 @@ export type KheopskitState<
 	/**
 	 * The accounts of every connected wallet. While `isHydrating` is `true`,
 	 * also the cached placeholders of every wallet that has no live account
-	 * yet. Grouped by platform, then by wallet (Talisman first, then by wallet
+	 * yet and does not show `disconnected` without an `error`. Grouped by platform, then by wallet (Talisman first, then by wallet
 	 * name); inside a wallet, in the order the wallet lists them.
 	 */
 	accounts: AccountOf<P[number]>[];

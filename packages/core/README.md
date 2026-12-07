@@ -485,8 +485,10 @@ wallet's `connect()` reads `accounts.get()` before it resolves, so the
 emission that first shows it connected already lists its accounts. On
 platforms that list accounts asynchronously (Ethereum `eth_accounts`), the
 accounts may arrive in a later emission. While `isHydrating` is `true`, a
-wallet's cached placeholder accounts stay listed, whatever its status, until
-live accounts replace them or hydration ends. The guarantee has one more
+wallet's cached placeholder accounts stay listed until live accounts replace
+them or hydration ends, even while a failed reconnect shows the wallet
+disconnected. A wallet that shows `disconnected` without an `error`, as after
+a `disconnect()`, lists none. The guarantee has one more
 exception. The first value of a platform plugin's `getAccounts$`, called
 directly with wallets that are already connected, waits until each of them has
 answered. `kheopskit$` subscribes before any wallet is connected, so it never
