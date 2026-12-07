@@ -179,16 +179,13 @@ describe("kheopskit$ emissions of a disconnect from the app", () => {
 		},
 	);
 
-	it("on Solana, shows the wallet connected without accounts, then disconnected (#197), and Talisman forgets the site", async () => {
+	it("on Solana, shows the wallet disconnected without accounts, and Talisman forgets the site", async () => {
 		const { wallet, connectedPage, shows } = talismanOn("solana");
 		const page = await connectedPage();
 
 		expect(
 			await page.framesDuring(() => page.wallet(wallet.label).disconnect()),
-		).toEqual([
-			{ wallets: [shows("connected")], accounts: [] },
-			{ wallets: [shows("disconnected")], accounts: [] },
-		]);
+		).toEqual([{ wallets: [shows("disconnected")], accounts: [] }]);
 		await page.framesDuring(() => page.wallet(wallet.label).connect());
 		expect(wallet.promptsShown()).toBe(2);
 	});

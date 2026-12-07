@@ -704,6 +704,61 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	it("shows the wallet disconnected while the platform disconnect runs, and connected again when the platform refuses", async () => {
+		const platformDisconnect = createDeferred<void>();
+		const { sub, wallet, emissions } = setup({
+			disconnect: () => platformDisconnect.promise,
+		});
+
+		await wallet().connect();
+		const shownFrom = emissions.length;
+		const disconnecting = wallet().disconnect();
+		expect([wallet().status, wallet().isConnected, wallet().name]).toEqual([
+			"disconnected",
+			false,
+			"Fake",
+		]);
+
+		platformDisconnect.reject(new Error("extension busy"));
+		await expect(disconnecting).rejects.toThrow("extension busy");
+		expect(emissions.slice(shownFrom).map((w) => w[0]?.status)).toEqual([
+			"disconnected",
+			"connected",
+		]);
+		expect(wallet().name).toBe("Fake handle");
+
+		sub.unsubscribe();
+	});
+
+	it("a connect during a pending disconnect keeps the wallet disconnected until the platform disconnect resolves, then connects again", async () => {
+		const platformDisconnect = createDeferred<void>();
+		const connect = vi.fn().mockResolvedValue("handle");
+		const { sub, wallet, emissions } = setup({
+			connect,
+			disconnect: () => platformDisconnect.promise,
+		});
+
+		await wallet().connect();
+		const shownFrom = emissions.length;
+		const disconnecting = wallet().disconnect();
+		const reconnecting = wallet().connect();
+		expect(await settlementOf(reconnecting)).toBe("pending");
+		expect(wallet().status).toBe("disconnected");
+
+		platformDisconnect.resolve();
+		expect(await settlementOf(disconnecting)).toBe("resolved");
+		expect(await settlementOf(reconnecting)).toBe("resolved");
+		expect(emissions.slice(shownFrom).map((w) => w[0]?.status)).toEqual([
+			"disconnected",
+			"connecting",
+			"connected",
+		]);
+		expect(connect).toHaveBeenCalledTimes(2);
+		expect(rememberedWalletIds()).toEqual([walletId]);
+
+		sub.unsubscribe();
+	});
+
 	it("exposes the connect handle to buildWallet while connected", async () => {
 		const { sub, wallet } = setup();
 

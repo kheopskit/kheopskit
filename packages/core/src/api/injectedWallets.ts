@@ -60,8 +60,8 @@ export type InjectedWalletsAdapter<
 	isUserRejection?: (error: unknown) => boolean;
 	releaseAbandonedHandle?: (handle: THandle, walletId: WalletId) => void;
 	/**
-	 * Optional platform disconnect call, awaited before local state clears so a
-	 * failed disconnect rejects without desyncing the connected list.
+	 * Optional platform disconnect call. The wallet shows disconnected while it
+	 * runs and shows connected again if it fails.
 	 */
 	disconnect?: (source: TSource, walletId: WalletId) => Promise<void>;
 	/**
@@ -94,7 +94,8 @@ type Connecting = {
 
 type Connection<THandle> =
 	| Connecting
-	| { status: "connected"; handle: THandle; disconnecting?: Promise<void> }
+	| { status: "connected"; handle: THandle }
+	| { status: "disconnecting"; handle: THandle; settled: Promise<void> }
 	| { status: "disconnected"; error: KheopskitError };
 
 const join = (
@@ -246,14 +247,11 @@ export const createInjectedWallets$ = <
 			if (teardown.signal.aborted || !present.has(walletId))
 				return Promise.reject(abortedError(walletId, "connect"));
 			const current = connections$.value.get(walletId);
-			if (current?.status === "connected") {
-				if (!current.disconnecting) return Promise.resolve();
-				return untilSettled(
-					current.disconnecting,
-					walletId,
-					options?.signal,
-				).then(() => connect(source, walletId, options));
-			}
+			if (current?.status === "connected") return Promise.resolve();
+			if (current?.status === "disconnecting")
+				return untilSettled(current.settled, walletId, options?.signal).then(
+					() => connect(source, walletId, options),
+				);
 			if (options?.signal?.aborted)
 				return Promise.reject(abortedError(walletId, "connect"));
 			if (current?.status === "connecting")
@@ -270,9 +268,9 @@ export const createInjectedWallets$ = <
 				current.abort();
 				return Promise.resolve();
 			}
-			if (current.disconnecting) return current.disconnecting;
+			if (current.status === "disconnecting") return current.settled;
 
-			const disconnecting = (async () => {
+			const settled = (async () => {
 				try {
 					await adapter.disconnect?.(source, walletId);
 				} catch (error) {
@@ -289,8 +287,12 @@ export const createInjectedWallets$ = <
 				setConnection(walletId, undefined);
 				adapter.onDisconnected?.(walletId);
 			})();
-			setConnection(walletId, { ...current, disconnecting });
-			return disconnecting;
+			setConnection(walletId, {
+				status: "disconnecting",
+				handle: current.handle,
+				settled,
+			});
+			return settled;
 		};
 
 		const sub = combineLatest([adapter.sources$, connections$])
@@ -306,7 +308,10 @@ export const createInjectedWallets$ = <
 							source,
 							walletId,
 							handle: connected?.handle,
-							status: connection?.status ?? "disconnected",
+							status:
+								connection?.status === "disconnecting"
+									? "disconnected"
+									: (connection?.status ?? "disconnected"),
 							error:
 								connection?.status === "disconnected"
 									? connection.error

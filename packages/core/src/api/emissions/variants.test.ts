@@ -406,13 +406,6 @@ describeVariants(
 			bob: "Bob",
 		}).scenarios,
 	{
-		"a disconnect from the app": {
-			issue: 197,
-			except: [
-				'changeOnDisconnect: "after resolving"',
-				'changeOnDisconnect: "never"',
-			],
-		},
 		"a reload after a Disconnect All in the wallet": REVOKED_RELOAD,
 		"a page load after a Disconnect All in the wallet": promptsWhenRevoked(),
 	},
