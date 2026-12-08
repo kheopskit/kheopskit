@@ -830,7 +830,7 @@ describe("createInjectedWallets$ status", () => {
 		sub.unsubscribe();
 	});
 
-	it("a disconnect on a wallet whose connect failed resolves at once and keeps the error", async () => {
+	it("a disconnect on a wallet whose connect failed resolves at once and clears the error", async () => {
 		const disconnect = vi.fn().mockResolvedValue(undefined);
 		const { sub, wallet } = setup({
 			connect: vi.fn().mockRejectedValue(new Error("locked")),
@@ -843,9 +843,9 @@ describe("createInjectedWallets$ status", () => {
 		await expect(wallet().disconnect()).resolves.toBeUndefined();
 
 		expect(disconnect).not.toHaveBeenCalled();
-		expect([wallet().status, wallet().error?.code]).toEqual([
+		expect([wallet().status, wallet().error]).toEqual([
 			"disconnected",
-			"CONNECT_FAILED",
+			undefined,
 		]);
 
 		sub.unsubscribe();
