@@ -4,10 +4,8 @@ packages:
   - .
 allowBuilds:
   "@reown/appkit": false
-  bufferutil: false
   esbuild: false
   simple-git-hooks: false
-  utf-8-validate: false
 permissions:
   "@tanstack/react-router":
     skills: false
@@ -18,10 +16,12 @@ permissions:
 overrides:
   # @reown/appkit 2.0.0 network .d.ts files copy viem's Chain type from viem <2.57.17 and stop matching AppKitNetwork on newer viem; fixed upstream in reown-com/appkit#5847, drop this pin once an appkit release after 2.0.0 ships it
   viem: 2.57.16
-  # GHSA-37g9-w4hg-h9qr: viem (up to 2.58.8, the latest) pins ws to exactly 8.21.0
+  # GHSA-37g9-w4hg-h9qr: viem 2.57.16, held by the pin above, pins ws to exactly 8.21.0; drop with that pin
   "viem>ws": ^8.23.0
   # GHSA-ggr8-5vv4-36mx: write-package@7.2.0 (via @polkadot-api/cli) requires deepmerge-ts ^7.1.0
   "deepmerge-ts@<8.0.0": ^8.0.0
+  # @reown/appkit-utils 2.0.0 pins @x402/* to 2.27.0, and @coinbase/cdp-sdk 1.61.0+ wants them at ^2.29.0 as optional peers; 1.60.0 is the newest that accepts 2.27.0, drop once an appkit release after 2.0.0 ships @x402/* >=2.29.0
+  "@base-org/account>@coinbase/cdp-sdk": 1.60.0
   # GHSA-mrhx-c7xc-m3w5 floor for zod 4, since audit.ignore hides that advisory for every zod version
   "zod@>=4.0.0 <4.6.6": ^4.6.6
   # keeps abitype's zod peer range accepting the zod 3 copies listed under audit.ignore
