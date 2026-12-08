@@ -264,7 +264,8 @@ export const createInjectedWallets$ = <
 			store.forgetWallet(walletId);
 			if (!current) return Promise.resolve();
 			if (current.status === "disconnected") {
-				setConnection(walletId, undefined);
+				if (connections$.value.get(walletId) === current)
+					setConnection(walletId, undefined);
 				return Promise.resolve();
 			}
 			if (current.status === "connecting") {

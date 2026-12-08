@@ -377,9 +377,9 @@ Every wallet carries `status` (`disconnected`, `connecting` or `connected`) and
 `error`. `isConnected` is `status === "connected"`. `error` is the last
 `connect()` or reconnect that the platform refused (`USER_REJECTED`) or failed
 (`CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED` for a Wallet Standard wallet
-without `standard:connect`). The next attempt or a `disconnect()` clears it,
-and an aborted attempt sets nothing. With `debug: true`, a failed reconnect is logged with
-`console.debug`.
+without `standard:connect`). The next attempt clears it, and so does a
+`disconnect()` on an injected wallet. An aborted attempt sets nothing. With
+`debug: true`, a failed reconnect is logged with `console.debug`.
 
 The WalletConnect connector is not governed by `autoReconnect`. AppKit restores
 its own session on load, and the connector hydrates `connecting` while it does.

@@ -851,6 +851,34 @@ describe("createInjectedWallets$ status", () => {
 		sub.unsubscribe();
 	});
 
+	it("a connect a store observer starts while a disconnect forgets a failed wallet stays shared", async () => {
+		const pending = createDeferred<string>();
+		const connect = vi
+			.fn<() => Promise<string>>()
+			.mockRejectedValueOnce(new Error("locked"))
+			.mockReturnValue(pending.promise);
+		const { sub, store, wallet } = setup({ connect });
+		store.rememberWallet(walletId);
+		await expect(wallet().connect()).rejects.toMatchObject({
+			code: "CONNECT_FAILED",
+		});
+
+		let retry: Promise<void> | undefined;
+		const storeSub = store.observable.subscribe(({ remembered }) => {
+			if (!remembered?.includes(walletId) && !retry) retry = wallet().connect();
+		});
+		await wallet().disconnect();
+
+		expect(wallet().status).toBe("connecting");
+		const joined = wallet().connect();
+		pending.resolve("handle");
+		await Promise.all([retry, joined]);
+		expect(connect).toHaveBeenCalledTimes(2);
+
+		storeSub.unsubscribe();
+		sub.unsubscribe();
+	});
+
 	it("an aborted connect leaves no error", async () => {
 		const deferred = createDeferred<string>();
 		const { sub, wallet } = setup({ connect: vi.fn(() => deferred.promise) });
