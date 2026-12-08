@@ -441,10 +441,15 @@ export const SOLANA_BASELINE: SolanaBehavior = {
 	disconnectRevokes: true,
 };
 
+export type FakeSolanaWallet = FakeWallet & {
+	/** The wallet rejects the next `standard:disconnect` calls with `message`. */
+	refuseDisconnects: (message: string) => void;
+};
+
 export const installSolanaWallet = (
 	{ name, accounts = ["Alice"] }: Identity,
 	behavior: SolanaBehavior = SOLANA_BASELINE,
-): FakeWallet => {
+): FakeSolanaWallet => {
 	const toAccount = (person: Person) => ({
 		address: ADDRESSES.solana[person],
 		publicKey: new Uint8Array(32),
@@ -457,6 +462,7 @@ export const installSolanaWallet = (
 	let access: SiteAccess = "new";
 	let granted = accounts;
 	let shown: Person[] = [];
+	let disconnectRefusal: string | undefined;
 	const listeners = new Set<Listener>();
 	const authorized = () =>
 		behavior.shows === "selected account" ? granted.slice(0, 1) : granted;
@@ -501,6 +507,11 @@ export const installSolanaWallet = (
 			"standard:disconnect": {
 				version: "1.0.0",
 				disconnect: async () => {
+					const refusal = disconnectRefusal;
+					if (refusal !== undefined)
+						return deliver(() => {
+							throw new Error(refusal);
+						});
 					if (behavior.disconnectRevokes) access = "revoked";
 					await deliver(() => {
 						if (behavior.changeOnDisconnect === "before resolving") show([]);
@@ -539,6 +550,9 @@ export const installSolanaWallet = (
 		releasePrompts: prompts.release,
 		openPrompts: prompts.pending,
 		promptsShown: prompts.shown,
+		refuseDisconnects: (message) => {
+			disconnectRefusal = message;
+		},
 		uninstall: unregister,
 	});
 };
