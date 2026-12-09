@@ -259,12 +259,13 @@ export const createInjectedWallets$ = <
 			return startConnect(source, walletId, options?.signal);
 		};
 
-		const disconnectFromPlatform = async (
+		const forgetAndDisconnect = async (
 			source: TSource,
 			walletId: WalletId,
 			handle: THandle,
 		): Promise<void> => {
 			try {
+				store.forgetWallet(walletId);
 				await adapter.disconnect?.(source, walletId);
 			} catch (error) {
 				if (!teardown.signal.aborted) {
@@ -288,8 +289,7 @@ export const createInjectedWallets$ = <
 				settle = resolve;
 			});
 			setConnection(walletId, { status: "disconnecting", handle, settled });
-			store.forgetWallet(walletId);
-			settle(disconnectFromPlatform(source, walletId, handle));
+			settle(forgetAndDisconnect(source, walletId, handle));
 			return settled;
 		};
 
@@ -297,6 +297,7 @@ export const createInjectedWallets$ = <
 			const current = connections$.value.get(walletId);
 			if (current?.status === "connected")
 				return disconnectConnected(source, walletId, current.handle);
+			if (current?.status === "disconnecting") return current.settled;
 			store.forgetWallet(walletId);
 			if (!current) return Promise.resolve();
 			if (current.status === "disconnected") {
@@ -304,11 +305,8 @@ export const createInjectedWallets$ = <
 					setConnection(walletId, undefined);
 				return Promise.resolve();
 			}
-			if (current.status === "connecting") {
-				current.abort();
-				return Promise.resolve();
-			}
-			return current.settled;
+			current.abort();
+			return Promise.resolve();
 		};
 
 		const sub = combineLatest([adapter.sources$, connections$])
