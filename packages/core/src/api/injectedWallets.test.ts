@@ -704,6 +704,31 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	it("a disconnect a store observer starts while a disconnect forgets a connected wallet joins it", async () => {
+		const platformDisconnect = createDeferred<void>();
+		const disconnect = vi.fn(() => platformDisconnect.promise);
+		const { sub, store, wallet } = setup({ disconnect });
+		await wallet().connect();
+
+		let reentered = false;
+		let joined: Promise<void> | undefined;
+		const storeSub = store.observable.subscribe(({ remembered }) => {
+			if (remembered?.includes(walletId) || reentered) return;
+			reentered = true;
+			joined = wallet().disconnect();
+		});
+		const first = wallet().disconnect();
+		platformDisconnect.resolve();
+		await Promise.all([first, joined]);
+
+		expect(joined).toBeDefined();
+		expect(disconnect).toHaveBeenCalledTimes(1);
+		expect(wallet().isConnected).toBe(false);
+
+		storeSub.unsubscribe();
+		sub.unsubscribe();
+	});
+
 	it("shows the wallet disconnected while the platform disconnect runs, and connected again when the platform refuses", async () => {
 		const platformDisconnect = createDeferred<void>();
 		const { sub, wallet, emissions } = setup({
