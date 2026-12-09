@@ -120,7 +120,8 @@ export type BaseWallet = {
 	 * The last `connect()` or auto-reconnect that the platform refused or
 	 * failed (`USER_REJECTED` or `CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED`
 	 * for a Wallet Standard wallet without `standard:connect`). Cleared when
-	 * the next attempt starts. An aborted attempt sets nothing.
+	 * the next attempt starts or `disconnect()` is called. An aborted attempt
+	 * sets nothing.
 	 */
 	error?: KheopskitError;
 	/** `status === "connected"`. */
@@ -173,7 +174,8 @@ export type BaseWallet = {
 	 * Disconnects the wallet.
 	 *
 	 * It forgets the wallet at once, whatever its status, so the next load does
-	 * not reconnect it. On a disconnected wallet it then resolves. While a `connect()` waits
+	 * not reconnect it. On a disconnected wallet it then clears `error` and
+	 * resolves. While a `connect()` waits
 	 * for the platform to grant it, it aborts that connect (its promise rejects
 	 * with `ABORTED`) and never waits for the extension prompt. Otherwise it
 	 * first waits for the platform's disconnect and rejects if that fails, so

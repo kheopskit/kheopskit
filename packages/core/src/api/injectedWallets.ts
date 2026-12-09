@@ -262,8 +262,12 @@ export const createInjectedWallets$ = <
 		const disconnect = (source: TSource, walletId: WalletId): Promise<void> => {
 			const current = connections$.value.get(walletId);
 			store.forgetWallet(walletId);
-			if (!current || current.status === "disconnected")
+			if (!current) return Promise.resolve();
+			if (current.status === "disconnected") {
+				if (connections$.value.get(walletId) === current)
+					setConnection(walletId, undefined);
 				return Promise.resolve();
+			}
 			if (current.status === "connecting") {
 				current.abort();
 				return Promise.resolve();
