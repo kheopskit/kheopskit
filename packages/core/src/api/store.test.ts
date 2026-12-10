@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createKheopskitStore } from "../api/store";
+import { createMemoryStorage } from "../testing/memoryStorage";
 import { hydrateAccount, serializeAccount } from "../utils/hydrateState";
 import { parseCookie, type SyncableStorage } from "../utils/storage";
 import type { WalletAccountId } from "../utils/WalletAccountId";
@@ -546,29 +547,43 @@ describe("createKheopskitStore", () => {
 			sub.unsubscribe();
 		});
 
-		it("does not emit when forgetting a wallet that is not remembered", () => {
-			const kstore = createKheopskitStore();
-			const values: { remembered?: WalletId[] }[] = [];
-			const sub = kstore.observable.subscribe((v) => values.push(v));
+		it("does not emit or write when a subscriber forgets a wallet that is not remembered", () => {
+			const storage = createMemoryStorage();
+			storage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({ remembered: ["polkadot:polkadot-js"] }),
+			);
+			const setItem = vi.spyOn(storage, "setItem");
+			const kstore = createKheopskitStore({ storage });
+			const walletId = "polkadot:talisman" as WalletId;
+			let emissions = 0;
 
-			kstore.forgetWallet("polkadot:talisman" as WalletId);
+			const sub = kstore.observable.subscribe((data) => {
+				emissions++;
+				if (emissions > 3) return;
+				if (!data.remembered?.includes(walletId)) kstore.forgetWallet(walletId);
+			});
 
-			expect(values.length).toBe(1);
+			expect(emissions).toBe(1);
+			expect(setItem).not.toHaveBeenCalled();
 			sub.unsubscribe();
 		});
 
-		it("does not emit when remembering a wallet that is already remembered", () => {
-			localStorage.setItem(
+		it("does not emit or write when remembering a wallet that is already remembered", () => {
+			const storage = createMemoryStorage();
+			storage.setItem(
 				STORAGE_KEY,
 				JSON.stringify({ remembered: ["polkadot:talisman"] }),
 			);
-			const kstore = createKheopskitStore();
-			const values: { remembered?: WalletId[] }[] = [];
-			const sub = kstore.observable.subscribe((v) => values.push(v));
+			const setItem = vi.spyOn(storage, "setItem");
+			const kstore = createKheopskitStore({ storage });
+			let emissions = 0;
+			const sub = kstore.observable.subscribe(() => emissions++);
 
 			kstore.rememberWallet("polkadot:talisman" as WalletId);
 
-			expect(values.length).toBe(1);
+			expect(emissions).toBe(1);
+			expect(setItem).not.toHaveBeenCalled();
 			sub.unsubscribe();
 		});
 	});
