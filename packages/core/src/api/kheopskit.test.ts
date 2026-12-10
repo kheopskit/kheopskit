@@ -1108,6 +1108,83 @@ describe("kheopskitRun$ hydration end", () => {
 		expect(states.at(-1)?.accounts).toEqual([]);
 	});
 
+	it("a restored WalletConnect session disconnected from the app during hydration shows disconnected without its cached accounts at once (#229)", async () => {
+		const walletConnectId = WALLET_CONNECT_WALLET_ID as WalletId;
+		const store = memoryStore();
+		store.setCachedState(
+			[
+				{
+					id: walletConnectId,
+					type: "walletconnect",
+					name: "WalletConnect",
+					isConnected: true,
+				},
+			],
+			[cachedAccount(walletConnectId, "5CachedOne", "Cached one")],
+		);
+		const appKit: AppKitInstance = {
+			getProvider: () => undefined,
+			getAccount: () => undefined,
+			getCaipNetworks: () => [],
+		};
+		const connector$ = new BehaviorSubject<WalletConnectWallet | null>(null);
+		const connectorReading = (isConnected: boolean): WalletConnectWallet => ({
+			id: walletConnectId,
+			type: "walletconnect",
+			platforms: isConnected ? ["polkadot"] : [],
+			appKit,
+			name: "WalletConnect",
+			icon: "",
+			status: isConnected ? "connected" : "disconnected",
+			isConnected,
+			connect: async () => {},
+			disconnect: async () => connector$.next(connectorReading(false)),
+		});
+		const base = polkadot();
+		const pendingWalletConnectAccounts: KheopskitPlatform = {
+			platform: "polkadot",
+			getWallets$: base.getWallets$,
+			getAccounts$: (wallets$) =>
+				createPlatformAccounts$({
+					wallets$,
+					getInjectedAccounts$: () => of([]),
+					getWalletConnectAccounts$: () => new Subject(),
+				}),
+		};
+		const states = subscribe(
+			{
+				platforms: [pendingWalletConnectAccounts],
+				walletConnect: {
+					type: "walletconnect",
+					metadata: { name: "Test Dapp", description: "", url: "", icons: [] },
+					getWallet$: () => connector$,
+				},
+			},
+			store,
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		connector$.next(connectorReading(false));
+		await vi.advanceTimersByTimeAsync(50);
+		expect(walletIn(states, walletConnectId)?.status).toBe("connecting");
+		expect(states.at(-1)?.accounts.map((a) => a.address)).toEqual([
+			"5CachedOne",
+		]);
+
+		connector$.next(connectorReading(true));
+		await vi.advanceTimersByTimeAsync(50);
+		expect(walletIn(states, walletConnectId)?.status).toBe("connected");
+		expect(states.at(-1)?.accounts.map((a) => a.address)).toEqual([
+			"5CachedOne",
+		]);
+
+		await walletIn(states, walletConnectId)?.disconnect();
+		expect(await hydratingAt(states, 1)).toBe(true);
+
+		expect(walletIn(states, walletConnectId)?.status).toBe("disconnected");
+		expect(states.at(-1)?.accounts).toEqual([]);
+		expect(await hydratingAt(states, 400)).toBe(false);
+	});
+
 	describe("persistence", () => {
 		const writes = (store: ReturnType<typeof createKheopskitStore>) => {
 			const calls: {
