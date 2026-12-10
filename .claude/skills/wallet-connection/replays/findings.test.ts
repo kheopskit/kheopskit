@@ -207,3 +207,57 @@ describe("WalletConnection.tla finding replayed on createInjectedWallets$", () =
 		expect(await remembered()).toEqual([]);
 	});
 });
+
+describe("Outside WalletConnection.tla: replayed on a createKheopskit instance", () => {
+	it("D: a placeholder disconnect() sticks when the extension registers while the call is on its way", async () => {
+		const connect = phantom.features["standard:connect"].connect;
+		const outcomes: { status?: string; remembered: string[] }[] = [];
+
+		for (const microtasks of [0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+			subscription?.unsubscribe();
+			vi.resetModules();
+			registry.wallets = [];
+			registry.listeners = new Map();
+			const { createKheopskitStore } = await import("./store");
+			store = createKheopskitStore({ storage: createMemoryStorage() });
+			store.rememberWallet("solana:Phantom" as WalletId);
+			store.setCachedState([cachedWalletOf("solana:Phantom", "Phantom")], []);
+			const { createKheopskit } = await import("../index");
+			const { solana } = await import("./solana/plugin");
+			subscription = createKheopskit(
+				{ platforms: [solana()], hydrationGracePeriod: 3000 },
+				{ store },
+			).kheopskit$.subscribe((state) => {
+				latest = state as KheopskitState;
+			});
+			const wallet = () =>
+				latest?.wallets.find((w) => w.id === "solana:Phantom");
+			await vi.advanceTimersByTimeAsync(20);
+			expect(wallet()).toMatchObject({ isPlaceholder: true });
+
+			let grant = () => {};
+			connect.mockImplementationOnce(
+				() =>
+					new Promise((resolve) => {
+						grant = () => resolve({ accounts: [] });
+					}),
+			);
+			const disconnecting = wallet()?.disconnect();
+			for (let i = 0; i < microtasks; i++) await Promise.resolve();
+			registry.wallets = [phantom];
+			emitEvent("register");
+			await disconnecting;
+			grant();
+			await vi.advanceTimersByTimeAsync(20);
+
+			outcomes.push({
+				status: wallet()?.status,
+				remembered: await remembered(),
+			});
+		}
+
+		expect(outcomes).toEqual(
+			outcomes.map(() => ({ status: "disconnected", remembered: [] })),
+		);
+	});
+});

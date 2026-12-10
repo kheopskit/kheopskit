@@ -8,7 +8,7 @@
 (* writes the store pauses (`frame`) so a store.observable subscriber can  *)
 (* call connect() or disconnect() before the run goes on, as it can in the *)
 (* code (utils/createStore.ts emits synchronously). Promise continuations  *)
-(* are microtasks (`mq`): they run in any order, and all of them run     *)
+(* are microtasks (`mq`): they run in any order, and all of them run       *)
 (* before the next platform answer or registry change. The app can call    *)
 (* or abort between them.                                                  *)
 (***************************************************************************)

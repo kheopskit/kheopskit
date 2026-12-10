@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
-config=${1:-WalletConnection.cfg}
+config=${1:-$here/WalletConnection.cfg}
 spec=${SPEC:-$here/WalletConnection.tla}
 
 tlc_tool='http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4'
@@ -29,7 +29,7 @@ fi
 work=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/wallet-connection.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cp "$spec" "$work/WalletConnection.tla"
-[[ -f "$here/$config" ]] && config="$here/$config"
+[[ -f "$config" ]] || config="$here/$config"
 cp "$config" "$work/WalletConnection.cfg"
 
 set +e
