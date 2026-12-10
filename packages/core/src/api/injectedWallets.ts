@@ -161,9 +161,14 @@ export const createInjectedWallets$ = <
 			connections$.next(next);
 		};
 
-		const publishConnected = (walletId: WalletId, handle: THandle) => {
+		const publishConnected = (
+			walletId: WalletId,
+			handle: THandle,
+			onPublished?: () => void,
+		) => {
 			const connected: Connection<THandle> = { status: "connected", handle };
 			setConnection(walletId, connected);
+			onPublished?.();
 			if (connections$.value.get(walletId) === connected)
 				store.rememberWallet(walletId);
 		};
@@ -192,8 +197,7 @@ export const createInjectedWallets$ = <
 							adapter.releaseAbandonedHandle?.(handle, walletId);
 							return;
 						}
-						publishConnected(walletId, handle);
-						resolve();
+						publishConnected(walletId, handle, resolve);
 					},
 					(error) => {
 						connecting.answered = true;
