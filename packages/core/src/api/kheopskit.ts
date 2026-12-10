@@ -208,9 +208,29 @@ export const kheopskitRun$ = <
 		const registryReads$ = createRegistryReads$().pipe(
 			shareReplay({ bufferSize: 1, refCount: true }),
 		);
+		let walletConnectSessionReported = false;
 		const walletConnect$ = kc.walletConnect
 			?.getWallet$({ config: kc, store, registryReads$ })
-			.pipe(shareReplay({ bufferSize: 1, refCount: true }));
+			.pipe(
+				tap((wallet) => {
+					if (wallet?.isConnected) walletConnectSessionReported = true;
+				}),
+				shareReplay({ bufferSize: 1, refCount: true }),
+			);
+
+		// AppKit restores a cached WalletConnect session on its own and reports
+		// nothing until it has; an injected wallet reports its attempt from its
+		// first emission.
+		const hydratingStatus = (
+			live: BaseWallet | WalletConnectWallet,
+			cached: BaseWallet | WalletConnectWallet,
+		): BaseWallet["status"] =>
+			isWalletConnectWallet(live) &&
+			!walletConnectSessionReported &&
+			live.status === "disconnected" &&
+			cached.status === "connecting"
+				? "connecting"
+				: live.status;
 		const liveWallets$ = getWallets$(kc, store, registryReads$, walletConnect$);
 		const accountFrames$ = getAccounts$(kc, liveWallets$);
 		const liveAccounts$ = accountFrames$.pipe(
@@ -239,7 +259,7 @@ export const kheopskitRun$ = <
 					if (!wallet) return !isDiscovering;
 					return (
 						cached.status !== "connecting" ||
-						reconnectSettled(cached, wallet, {
+						reconnectSettled(cached, hydratingStatus(wallet, cached), wallet, {
 							accounts,
 							answered,
 							cachedAccounts,
@@ -261,9 +281,7 @@ export const kheopskitRun$ = <
 			(w) => w.id,
 			hydrationSettled$,
 			(live, cached) => {
-				const status = sessionRestoring(live, cached)
-					? "connecting"
-					: live.status;
+				const status = hydratingStatus(live, cached);
 				return {
 					...live,
 					status,
@@ -417,16 +435,6 @@ type StateWaiter = {
 	reject: (error: unknown) => void;
 };
 
-// AppKit restores a cached WalletConnect session on its own and reports nothing
-// until it has; an injected wallet reports its attempt from its first emission.
-const sessionRestoring = (
-	live: BaseWallet | WalletConnectWallet,
-	cached: BaseWallet | WalletConnectWallet,
-): boolean =>
-	isWalletConnectWallet(live) &&
-	live.status === "disconnected" &&
-	cached.status === "connecting";
-
 const flagged = new WeakMap<object, object>();
 
 const asLive = <T extends object>(item: T): T & { isPlaceholder: false } => {
@@ -460,15 +468,13 @@ const withoutCachedAccountsOfUserDisconnects = (
  */
 const reconnectSettled = (
 	cached: BaseWallet | WalletConnectWallet,
+	status: BaseWallet["status"],
 	wallet: BaseWallet | WalletConnectWallet,
 	live: AccountsFrame & {
 		cachedAccounts: BaseWalletAccount[];
 		remembered: WalletId[];
 	},
 ): boolean => {
-	const status = sessionRestoring(wallet, cached)
-		? "connecting"
-		: wallet.status;
 	if (status === "connecting") return false;
 	if (status === "disconnected")
 		return wallet.error !== undefined || !live.remembered.includes(cached.id);
