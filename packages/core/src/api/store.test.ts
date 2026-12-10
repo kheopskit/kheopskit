@@ -228,12 +228,12 @@ describe("createKheopskitStore", () => {
 			// biome-ignore lint/suspicious/noDocumentCookie: necessary for test setup
 			document.cookie = `${STORAGE_KEY}=${encodeURIComponent(JSON.stringify(existingData))};path=/`;
 
-			const kstore = createKheopskitStore();
+			const kstore = createKheopskitStore({ ssrCookies: document.cookie });
 			kstore.forgetWallet("polkadot:talisman" as WalletId);
 
 			const values: { remembered?: WalletId[] }[] = [];
 			const sub = kstore.observable.subscribe((v) => values.push(v));
-			expect(values[0]?.remembered).not.toContain("polkadot:talisman");
+			expect(values[0]?.remembered).toEqual([]);
 			sub.unsubscribe();
 		});
 

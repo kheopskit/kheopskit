@@ -99,8 +99,12 @@ export const createKheopskitStore = (
 		migratePreV6StoreData,
 	);
 
+	const isRemembered = (walletId: WalletId) =>
+		store.get().remembered?.includes(walletId) ?? false;
+
 	const rememberWallet = (walletId: WalletId) => {
 		parseWalletId(walletId); // validate walletId
+		if (isRemembered(walletId)) return;
 		store.mutate((prev) => ({
 			...prev,
 			remembered: uniq((prev.remembered ?? []).concat(walletId)),
@@ -108,6 +112,7 @@ export const createKheopskitStore = (
 	};
 
 	const forgetWallet = (walletId: WalletId) => {
+		if (!isRemembered(walletId)) return;
 		store.mutate((prev) => ({
 			...prev,
 			remembered: uniq((prev.remembered ?? []).filter((id) => id !== walletId)),
