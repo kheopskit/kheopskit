@@ -732,6 +732,55 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	it("a disconnect started from the emission that first shows the wallet connected leaves it forgotten", async () => {
+		const disconnect = vi.fn(async () => {});
+		const { sub, wallets$, wallet } = setup({ disconnect });
+
+		const disconnecting: Promise<void>[] = [];
+		const appSub = wallets$.subscribe(([shown]) => {
+			if (shown?.isConnected && disconnecting.length === 0)
+				disconnecting.push(shown.disconnect());
+		});
+		await wallet().connect();
+		await Promise.all(disconnecting);
+
+		expect(disconnecting).toHaveLength(1);
+		expect(disconnect).toHaveBeenCalledTimes(1);
+		expect(wallet().isConnected).toBe(false);
+		expect(rememberedWalletIds()).toEqual([]);
+
+		appSub.unsubscribe();
+		sub.unsubscribe();
+	});
+
+	it("a disconnect started from the emission that shows the wallet connected again after a refused disconnect leaves it forgotten", async () => {
+		const failure = new Error("extension busy");
+		const disconnect = vi
+			.fn<() => Promise<void>>()
+			.mockRejectedValueOnce(failure)
+			.mockResolvedValue(undefined);
+		const { sub, wallets$, wallet } = setup({ disconnect });
+
+		let shownConnected = 0;
+		const disconnecting: Promise<void>[] = [];
+		const appSub = wallets$.subscribe(([shown]) => {
+			if (!shown?.isConnected) return;
+			shownConnected++;
+			if (shownConnected === 2) disconnecting.push(shown.disconnect());
+		});
+		await wallet().connect();
+		await expect(wallet().disconnect()).rejects.toBe(failure);
+		await Promise.all(disconnecting);
+
+		expect(disconnecting).toHaveLength(1);
+		expect(disconnect).toHaveBeenCalledTimes(2);
+		expect(wallet().isConnected).toBe(false);
+		expect(rememberedWalletIds()).toEqual([]);
+
+		appSub.unsubscribe();
+		sub.unsubscribe();
+	});
+
 	it("a disconnect that fails to forget a connected wallet rejects and leaves it connected", async () => {
 		const disconnect = vi.fn().mockResolvedValue(undefined);
 		const { sub, store, wallet } = setup({ disconnect });
