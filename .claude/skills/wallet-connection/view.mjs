@@ -56,8 +56,10 @@ export const step = (action, from, to) => {
 			return "you call disconnect()";
 		case "UserAbort":
 			return "your connect() signal aborts";
-		case "ObserverCalls":
-			return "a store subscriber calls connect() or disconnect()";
+		case "ObserverConnects":
+			return "a store subscriber calls connect()";
+		case "ObserverDisconnects":
+			return "a store subscriber calls disconnect()";
 		case "ResumeAfterStoreWrite":
 			return "the call paused on a store write goes on";
 		case "PlatformGrants":

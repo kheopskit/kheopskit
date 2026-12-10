@@ -102,6 +102,13 @@ try {
 			output = error.stdout ?? "";
 		}
 		const broken = output.match(/Invariant (\w+) is violated/)?.[1];
+		if (!broken && !output.includes("No error has been found")) {
+			console.log(
+				`ERROR  ${mutant.code}\n       TLC did not finish:\n${output}`,
+			);
+			failures++;
+			continue;
+		}
 		console.log(
 			`${broken ? "CAUGHT" : "MISSED"} ${mutant.code}\n       ${broken ? `${broken} breaks` : "every property holds"} (written for ${mutant.expect})`,
 		);

@@ -8,8 +8,9 @@
 (* writes the store pauses (`frame`) so a store.observable subscriber can  *)
 (* call connect() or disconnect() before the run goes on, as it can in the *)
 (* code (utils/createStore.ts emits synchronously). Promise continuations  *)
-(* are microtasks (`mq`): they run in any order, but all of them run       *)
-(* before the next user click, platform answer or registry change.         *)
+(* are microtasks (`mq`): they run in any order, and all of them run     *)
+(* before the next platform answer or registry change. The app can call    *)
+(* or abort between them.                                                  *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, FiniteSets
 
@@ -21,7 +22,8 @@ CONSTANTS
     MaxObserverCalls,   \* of those, calls made from a store.observable subscriber
     MaxSourceChanges,   \* times the extension leaves or joins the registry
     LeavesWhileHeld,    \* the extension may leave the registry while the wallet is connected or disconnecting
-    DisconnectWhileConnectQueued \* the app may call disconnect() while one of its connect() calls waits to start
+    DisconnectWhilePlaceholderConnectWaits, \* the app may call disconnect() while a placeholder connect() waits for the extension
+    DisconnectWhileConnectWaitsOnDisconnect \* the app may call disconnect() while a connect() waits for a pending disconnect
 
 VARIABLE s
 
@@ -187,31 +189,44 @@ AppDisconnect(x, pausing) ==
 -----------------------------------------------------------------------------
 (* Steps                                                                    *)
 
-Idle == s.mq = {} /\ s.frame = None /\ ~AutoReconnectDue(s)
+\* No synchronous run is in progress: the app's code can run, also before pending continuations
+AppCanAct == s.frame = None /\ ~AutoReconnectDue(s)
+
+\* The task is over and its continuations ran: the next click, answer or registry change can come
+Idle == s.mq = {} /\ AppCanAct
 
 AutoReconnect ==
     /\ AutoReconnectDue(s)
     /\ s' = EngineConnect([s EXCEPT !.policySettled = TRUE], FALSE, TRUE)
 
 UserConnect ==
-    /\ Idle /\ s.live /\ s.userCalls < MaxUserCalls
+    /\ AppCanAct /\ s.live /\ s.userCalls < MaxUserCalls
     /\ \E sig \in BOOLEAN :
          s' = [AppConnect(s, sig) EXCEPT !.userCalls = @ + 1]
 
-ConnectQueued(x) == \E i \in DOMAIN x.calls : x.calls[i].kind \in {"queued", "ph"}
+Waiting(x, kind) == \E i \in DOMAIN x.calls : x.calls[i].kind = kind
+
+DisconnectAllowed(x) ==
+    /\ DisconnectWhilePlaceholderConnectWaits \/ ~Waiting(x, "ph")
+    /\ DisconnectWhileConnectWaitsOnDisconnect \/ ~Waiting(x, "queued")
 
 UserDisconnect ==
-    /\ Idle /\ s.live /\ s.userCalls < MaxUserCalls
-    /\ DisconnectWhileConnectQueued \/ ~ConnectQueued(s)
+    /\ AppCanAct /\ s.live /\ s.userCalls < MaxUserCalls
+    /\ DisconnectAllowed(s)
     /\ s' = AppDisconnect([s EXCEPT !.userCalls = @ + 1], TRUE)
 
-\* A store.observable subscriber calls connect() or disconnect() during a store write
-ObserverCalls ==
-    /\ s.frame # None /\ ~AutoReconnectDue(s) /\ CanPause(s) /\ s.userCalls < MaxUserCalls
-    /\ LET x == [s EXCEPT !.observerCalls = @ + 1, !.userCalls = @ + 1] IN
-       \/ \E sig \in BOOLEAN : s' = AppConnect(x, sig)
-       \/ /\ DisconnectWhileConnectQueued \/ ~ConnectQueued(s)
-          /\ s' = AppDisconnect(x, FALSE)
+ObserverCanCall == s.frame # None /\ ~AutoReconnectDue(s) /\ CanPause(s) /\ s.userCalls < MaxUserCalls
+ObserverCall(x) == [x EXCEPT !.observerCalls = @ + 1, !.userCalls = @ + 1]
+
+\* A store.observable subscriber calls connect() during a store write
+ObserverConnects ==
+    /\ ObserverCanCall
+    /\ \E sig \in BOOLEAN : s' = AppConnect(ObserverCall(s), sig)
+
+\* A store.observable subscriber calls disconnect() during a store write
+ObserverDisconnects ==
+    /\ ObserverCanCall /\ DisconnectAllowed(s)
+    /\ s' = AppDisconnect(ObserverCall(s), FALSE)
 
 \* The paused synchronous run goes on after the store's subscribers return
 ResumeAfterStoreWrite ==
@@ -224,7 +239,7 @@ ResumeAfterStoreWrite ==
 
 \* An AbortSignal passed to connect() fires
 UserAbort ==
-    /\ Idle
+    /\ AppCanAct
     /\ \E i \in DOMAIN s.calls :
          LET c == s.calls[i] IN
          /\ c.sig /\ ~c.done
@@ -346,7 +361,7 @@ RunStarts ==
 Next ==
     \/ AutoReconnect
     \/ UserConnect \/ UserDisconnect \/ UserAbort
-    \/ ObserverCalls \/ ResumeAfterStoreWrite
+    \/ ObserverConnects \/ ObserverDisconnects \/ ResumeAfterStoreWrite
     \/ PlatformGrants \/ PlatformRefuses
     \/ PlatformDisconnects \/ PlatformRefusesDisconnect
     \/ Microtask
@@ -369,7 +384,7 @@ DisconnectSticks ==
 
 \* A wallet the live run shows connected is remembered, so the next load restores it.
 ConnectedIsRemembered ==
-    (s.live /\ s.status = "connected" /\ s.frame = None) => s.remembered
+    (s.live /\ s.present /\ s.status = "connected" /\ s.frame = None) => s.remembered
 
 \* Auto-reconnect asks the extension at most once per run.
 AutoReconnectAsksOnce ==
