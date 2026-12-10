@@ -259,8 +259,45 @@ export const createInjectedWallets$ = <
 			return startConnect(source, walletId, options?.signal);
 		};
 
+		const forgetAndDisconnect = async (
+			source: TSource,
+			walletId: WalletId,
+			handle: THandle,
+		): Promise<void> => {
+			try {
+				store.forgetWallet(walletId);
+				await adapter.disconnect?.(source, walletId);
+			} catch (error) {
+				if (!teardown.signal.aborted) {
+					setConnection(walletId, { status: "connected", handle });
+					store.rememberWallet(walletId);
+				}
+				throw error;
+			}
+			if (teardown.signal.aborted) return;
+			setConnection(walletId, undefined);
+			adapter.onDisconnected?.(walletId);
+		};
+
+		const disconnectConnected = (
+			source: TSource,
+			walletId: WalletId,
+			handle: THandle,
+		): Promise<void> => {
+			let settle!: (platformDisconnect: Promise<void>) => void;
+			const settled = new Promise<void>((resolve) => {
+				settle = resolve;
+			});
+			setConnection(walletId, { status: "disconnecting", handle, settled });
+			settle(forgetAndDisconnect(source, walletId, handle));
+			return settled;
+		};
+
 		const disconnect = (source: TSource, walletId: WalletId): Promise<void> => {
 			const current = connections$.value.get(walletId);
+			if (current?.status === "connected")
+				return disconnectConnected(source, walletId, current.handle);
+			if (current?.status === "disconnecting") return current.settled;
 			store.forgetWallet(walletId);
 			if (!current) return Promise.resolve();
 			if (current.status === "disconnected") {
@@ -268,35 +305,8 @@ export const createInjectedWallets$ = <
 					setConnection(walletId, undefined);
 				return Promise.resolve();
 			}
-			if (current.status === "connecting") {
-				current.abort();
-				return Promise.resolve();
-			}
-			if (current.status === "disconnecting") return current.settled;
-
-			const settled = (async () => {
-				try {
-					await adapter.disconnect?.(source, walletId);
-				} catch (error) {
-					if (!teardown.signal.aborted) {
-						setConnection(walletId, {
-							status: "connected",
-							handle: current.handle,
-						});
-						store.rememberWallet(walletId);
-					}
-					throw error;
-				}
-				if (teardown.signal.aborted) return;
-				setConnection(walletId, undefined);
-				adapter.onDisconnected?.(walletId);
-			})();
-			setConnection(walletId, {
-				status: "disconnecting",
-				handle: current.handle,
-				settled,
-			});
-			return settled;
+			current.abort();
+			return Promise.resolve();
 		};
 
 		const sub = combineLatest([adapter.sources$, connections$])

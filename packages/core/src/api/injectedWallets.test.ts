@@ -704,6 +704,52 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	it("a disconnect a store observer starts while a disconnect forgets a connected wallet joins it", async () => {
+		const platformDisconnect = createDeferred<void>();
+		const disconnect = vi.fn(() => platformDisconnect.promise);
+		const { sub, store, wallet } = setup({ disconnect });
+		await wallet().connect();
+
+		let forgets = 0;
+		const joined: Promise<void>[] = [];
+		const storeSub = store.observable.subscribe(({ remembered }) => {
+			if (remembered?.includes(walletId)) return;
+			forgets++;
+			if (forgets === 1) joined.push(wallet().disconnect());
+		});
+		const first = wallet().disconnect();
+
+		expect(forgets).toBe(1);
+		expect(joined).toHaveLength(1);
+		expect(await settlementOf(Promise.all(joined))).toBe("pending");
+
+		platformDisconnect.resolve();
+		await Promise.all([first, ...joined]);
+		expect(disconnect).toHaveBeenCalledTimes(1);
+		expect(wallet().isConnected).toBe(false);
+
+		storeSub.unsubscribe();
+		sub.unsubscribe();
+	});
+
+	it("a disconnect that fails to forget a connected wallet rejects and leaves it connected", async () => {
+		const disconnect = vi.fn().mockResolvedValue(undefined);
+		const { sub, store, wallet } = setup({ disconnect });
+		await wallet().connect();
+		vi.spyOn(store, "forgetWallet").mockImplementationOnce(() => {
+			throw new Error("storage read failed");
+		});
+
+		await expect(wallet().disconnect()).rejects.toThrow("storage read failed");
+		expect(wallet().isConnected).toBe(true);
+		expect(disconnect).not.toHaveBeenCalled();
+
+		await wallet().disconnect();
+		expect(wallet().isConnected).toBe(false);
+
+		sub.unsubscribe();
+	});
+
 	it("shows the wallet disconnected while the platform disconnect runs, and connected again when the platform refuses", async () => {
 		const platformDisconnect = createDeferred<void>();
 		const { sub, wallet, emissions } = setup({
