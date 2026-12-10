@@ -161,6 +161,18 @@ export const createInjectedWallets$ = <
 			connections$.next(next);
 		};
 
+		const publishConnected = (
+			walletId: WalletId,
+			handle: THandle,
+			onPublished?: () => void,
+		) => {
+			const connected: Connection<THandle> = { status: "connected", handle };
+			setConnection(walletId, connected);
+			onPublished?.();
+			if (connections$.value.get(walletId) === connected)
+				store.rememberWallet(walletId);
+		};
+
 		const startConnect = (
 			source: TSource,
 			walletId: WalletId,
@@ -185,9 +197,7 @@ export const createInjectedWallets$ = <
 							adapter.releaseAbandonedHandle?.(handle, walletId);
 							return;
 						}
-						setConnection(walletId, { status: "connected", handle });
-						resolve();
-						store.rememberWallet(walletId);
+						publishConnected(walletId, handle, resolve);
 					},
 					(error) => {
 						connecting.answered = true;
@@ -268,10 +278,7 @@ export const createInjectedWallets$ = <
 				store.forgetWallet(walletId);
 				await adapter.disconnect?.(source, walletId);
 			} catch (error) {
-				if (!teardown.signal.aborted) {
-					setConnection(walletId, { status: "connected", handle });
-					store.rememberWallet(walletId);
-				}
+				if (!teardown.signal.aborted) publishConnected(walletId, handle);
 				throw error;
 			}
 			if (teardown.signal.aborted) return;
