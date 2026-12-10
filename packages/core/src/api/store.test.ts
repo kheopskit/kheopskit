@@ -545,6 +545,32 @@ describe("createKheopskitStore", () => {
 			expect(values.length).toBe(2);
 			sub.unsubscribe();
 		});
+
+		it("does not emit when forgetting a wallet that is not remembered", () => {
+			const kstore = createKheopskitStore();
+			const values: { remembered?: WalletId[] }[] = [];
+			const sub = kstore.observable.subscribe((v) => values.push(v));
+
+			kstore.forgetWallet("polkadot:talisman" as WalletId);
+
+			expect(values.length).toBe(1);
+			sub.unsubscribe();
+		});
+
+		it("does not emit when remembering a wallet that is already remembered", () => {
+			localStorage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({ remembered: ["polkadot:talisman"] }),
+			);
+			const kstore = createKheopskitStore();
+			const values: { remembered?: WalletId[] }[] = [];
+			const sub = kstore.observable.subscribe((v) => values.push(v));
+
+			kstore.rememberWallet("polkadot:talisman" as WalletId);
+
+			expect(values.length).toBe(1);
+			sub.unsubscribe();
+		});
 	});
 
 	describe("multiple stores independence", () => {
