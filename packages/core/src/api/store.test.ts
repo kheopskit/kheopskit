@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createKheopskitStore } from "../api/store";
+import { createMemoryStorage } from "../testing/memoryStorage";
 import { hydrateAccount, serializeAccount } from "../utils/hydrateState";
 import { parseCookie, type SyncableStorage } from "../utils/storage";
 import type { WalletAccountId } from "../utils/WalletAccountId";
@@ -228,12 +229,12 @@ describe("createKheopskitStore", () => {
 			// biome-ignore lint/suspicious/noDocumentCookie: necessary for test setup
 			document.cookie = `${STORAGE_KEY}=${encodeURIComponent(JSON.stringify(existingData))};path=/`;
 
-			const kstore = createKheopskitStore();
+			const kstore = createKheopskitStore({ ssrCookies: document.cookie });
 			kstore.forgetWallet("polkadot:talisman" as WalletId);
 
 			const values: { remembered?: WalletId[] }[] = [];
 			const sub = kstore.observable.subscribe((v) => values.push(v));
-			expect(values[0]?.remembered).not.toContain("polkadot:talisman");
+			expect(values[0]?.remembered).toEqual([]);
 			sub.unsubscribe();
 		});
 
@@ -543,6 +544,46 @@ describe("createKheopskitStore", () => {
 			kstore.forgetWallet("polkadot:talisman" as WalletId);
 
 			expect(values.length).toBe(2);
+			sub.unsubscribe();
+		});
+
+		it("does not emit or write when a subscriber forgets a wallet that is not remembered", () => {
+			const storage = createMemoryStorage();
+			storage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({ remembered: ["polkadot:polkadot-js"] }),
+			);
+			const setItem = vi.spyOn(storage, "setItem");
+			const kstore = createKheopskitStore({ storage });
+			const walletId = "polkadot:talisman" as WalletId;
+			let emissions = 0;
+
+			const sub = kstore.observable.subscribe((data) => {
+				emissions++;
+				if (emissions > 3) return;
+				if (!data.remembered?.includes(walletId)) kstore.forgetWallet(walletId);
+			});
+
+			expect(emissions).toBe(1);
+			expect(setItem).not.toHaveBeenCalled();
+			sub.unsubscribe();
+		});
+
+		it("does not emit or write when remembering a wallet that is already remembered", () => {
+			const storage = createMemoryStorage();
+			storage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({ remembered: ["polkadot:talisman"] }),
+			);
+			const setItem = vi.spyOn(storage, "setItem");
+			const kstore = createKheopskitStore({ storage });
+			let emissions = 0;
+			const sub = kstore.observable.subscribe(() => emissions++);
+
+			kstore.rememberWallet("polkadot:talisman" as WalletId);
+
+			expect(emissions).toBe(1);
+			expect(setItem).not.toHaveBeenCalled();
 			sub.unsubscribe();
 		});
 	});
