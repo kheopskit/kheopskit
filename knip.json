@@ -9,9 +9,15 @@
 				"e2e/tests/**/*.spec.ts",
 				".claude/skills/verify/playwright.config.ts",
 				".claude/skills/verify/helpers.ts",
-				".claude/skills/verify/specs/**/*.spec.ts"
+				".claude/skills/verify/specs/**/*.spec.ts",
+				".claude/skills/wallet-connection/view.mjs",
+				".claude/skills/wallet-connection/scripts/mutants.mjs"
 			],
-			"ignore": ["e2e/mocks/**", "scripts/dts-guard/**"]
+			"ignore": [
+				"e2e/mocks/**",
+				"scripts/dts-guard/**",
+				".claude/skills/wallet-connection/replays/**"
+			]
 		},
 		"packages/core": {
 			"ignore": ["src/utils/storage.ts"]
