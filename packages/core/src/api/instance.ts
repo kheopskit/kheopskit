@@ -5,6 +5,7 @@ import {
 } from "../utils/WalletAccountId";
 import type { WalletId } from "../utils/WalletId";
 import { resolveConfig } from "./config";
+import { createDeferredConnects } from "./deferredConnects";
 import { accountUnavailableError, KheopskitError } from "./errors";
 import { kheopskitRun$ } from "./kheopskit";
 import {
@@ -147,7 +148,8 @@ export const createInstance = <T extends KheopskitState>(
 			}),
 		),
 	);
-	const present = createPresenter(pipeline);
+	const pendingConnects = createDeferredConnects();
+	const present = createPresenter(pipeline, pendingConnects);
 	const waitForAccount: WaitForAccount<LiveAccountOf<T>> = async (
 		accountId,
 		{ signal } = {},
@@ -175,7 +177,8 @@ export const createInstance = <T extends KheopskitState>(
 	};
 	internals.set(kit, {
 		present,
-		walletActions: (walletId) => walletActions(pipeline, walletId),
+		walletActions: (walletId) =>
+			walletActions(pipeline, walletId, pendingConnects),
 	});
 	return kit;
 };

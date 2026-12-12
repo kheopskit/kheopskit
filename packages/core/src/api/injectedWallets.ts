@@ -10,6 +10,7 @@ import {
 	tap,
 } from "rxjs";
 import type { WalletId } from "../utils/WalletId";
+import { createDeferredConnects } from "./deferredConnects";
 import { abortedError, type KheopskitError, toConnectError } from "./errors";
 import type { KheopskitStore } from "./store";
 import type { BaseWallet, ConnectOptions, WalletStatus } from "./types";
@@ -144,6 +145,7 @@ export const createInjectedWallets$ = <
 			ReadonlyMap<WalletId, Connection<THandle>>
 		>(new Map());
 		const teardown = new AbortController();
+		const queued = createDeferredConnects();
 		let present = new Set<WalletId>();
 
 		const abortConnectsOfSourcesThatLeft = (sources: readonly TSource[]) => {
@@ -235,10 +237,10 @@ export const createInjectedWallets$ = <
 		const untilSettled = (
 			disconnecting: Promise<void>,
 			walletId: WalletId,
-			signal: AbortSignal | undefined,
+			signal: AbortSignal,
 		): Promise<void> =>
 			new Promise<void>((resolve, reject) => {
-				const signals = signal ? [teardown.signal, signal] : [teardown.signal];
+				const signals = [teardown.signal, signal];
 				const settle = () => {
 					for (const s of signals) s.removeEventListener("abort", settle);
 					if (signals.some((s) => s.aborted))
@@ -261,7 +263,10 @@ export const createInjectedWallets$ = <
 			const current = connections$.value.get(walletId);
 			if (current?.status === "connected") return Promise.resolve();
 			if (current?.status === "disconnecting")
-				return untilSettled(current.settled, walletId, options?.signal).then(
+				return queued.defer(
+					walletId,
+					options?.signal,
+					(signal) => untilSettled(current.settled, walletId, signal),
 					() => connect(source, walletId, options),
 				);
 			if (options?.signal?.aborted)
@@ -303,6 +308,7 @@ export const createInjectedWallets$ = <
 		};
 
 		const disconnect = (source: TSource, walletId: WalletId): Promise<void> => {
+			queued.cancel(walletId);
 			const current = connections$.value.get(walletId);
 			if (current?.status === "connected")
 				return disconnectConnected(source, walletId, current.handle);

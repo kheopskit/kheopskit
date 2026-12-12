@@ -23,6 +23,7 @@ CONSTANTS
     MaxSourceChanges,   \* times the extension leaves or joins the registry
     LeavesWhileHeld,    \* the extension may leave the registry while the wallet is connected or disconnecting
     DisconnectWhilePlaceholderConnectWaits, \* the app may call disconnect() while a placeholder connect() waits for the extension
+    DisconnectBeforeLivePublication, \* disconnect() reaches a placeholder after injection but before publication
     DisconnectWhileConnectWaitsOnDisconnect \* the app may call disconnect() while a connect() waits for a pending disconnect
 
 VARIABLE s
@@ -36,8 +37,11 @@ AbandonedAttempt  == [run |-> 0, anchored |-> TRUE, waiting |-> 0, answered |-> 
 SettledDisconnect == [run |-> 0, asked |-> TRUE, outcome |-> "settled"]
 
 Init ==
-    s = [ remembered    |-> TRUE,   \* store.ts: remembered list holds the wallet (connected on the previous load)
+    \E remembered \in BOOLEAN :
+    s = [ remembered    |-> remembered, \* store.ts: previous load may have remembered the cached wallet
           present       |-> TRUE,   \* injectedWallets.ts: `present`, the registry lists the extension
+          published     |-> "absent", \* kheopskit.ts: wallet kind in the latest debounced state
+          retained      |-> FALSE,  \* injectedDisconnects has seen the wallet in this run
           live          |-> FALSE,  \* a kheopskit$ run is subscribed
           run           |-> 0,
           hydrating     |-> FALSE,  \* kheopskit.ts: the cached wallet still shows as a placeholder when absent
@@ -64,12 +68,19 @@ Forget(x)   == [x EXCEPT !.remembered = FALSE, !.candidate = FALSE]
 Remember(x) == [x EXCEPT !.remembered = TRUE]
 
 CanPause(x) == x.observerCalls < MaxObserverCalls
-Pause(x, f) == IF CanPause(x) THEN [x EXCEPT !.frame = f] ELSE x
+PauseOnWrite(before, after) ==
+    IF before.remembered # after.remembered /\ CanPause(before)
+    THEN [after EXCEPT !.frame = [k |-> "store"]]
+    ELSE after
 
 Enqueue(x, msgs) == [x EXCEPT !.mq = x.mq \cup msgs]
 
 AddCall(x, c) == [x EXCEPT !.calls = Append(x.calls, c)]
-NewCall == Len(s.calls) + 1
+
+\* deferredConnects.ts: cancel also stops a resumed caller until it enters connect()
+Cancel(x, kind) ==
+    [x EXCEPT !.calls = [i \in DOMAIN x.calls |->
+        IF x.calls[i].kind = kind THEN DoneCall ELSE x.calls[i]]]
 
 -----------------------------------------------------------------------------
 (* injectedWallets.ts                                                       *)
@@ -126,21 +137,22 @@ FinishDisconnectOther(x, f) ==
     IN Enqueue(y, {[t |-> "wake", i |-> f.c, ok |-> TRUE]})
 
 \* disconnect(); `c` is the caller's tracked promise
-Disconnect(x, c, pausing) ==
+Disconnect(state, c, pausing) ==
+    LET x == Cancel(state, "queued") IN
     CASE x.status = "connected" ->
             \* disconnectConnected(): disconnecting first, then forgetAndDisconnect()
             LET d == Len(x.dis) + 1
                 y == Forget([x EXCEPT !.dis = Append(x.dis, [run |-> x.run, asked |-> FALSE, outcome |-> "pending"]),
                                       !.status = "disconnecting", !.cur = d,
                                       !.calls[c].d = d])
-            IN IF pausing /\ CanPause(y)
+            IN IF pausing /\ x.remembered /\ CanPause(y)
                THEN [y EXCEPT !.frame = [k |-> "forgotConnected", d |-> d, c |-> c, st |-> "", a |-> 0]]
                ELSE AskPlatformDisconnect(y, d)
       [] x.status = "disconnecting" -> [x EXCEPT !.calls[c].d = x.cur]
       [] OTHER ->
             LET y == Forget(x)
                 f == [k |-> "forgotOther", d |-> 0, c |-> c, st |-> x.status, a |-> x.cur]
-            IN IF pausing /\ CanPause(y) THEN [y EXCEPT !.frame = f] ELSE FinishDisconnectOther(y, f)
+            IN IF pausing /\ x.remembered /\ CanPause(y) THEN [y EXCEPT !.frame = f] ELSE FinishDisconnectOther(y, f)
 
 WaitersOn(x, d) == {i \in DOMAIN x.calls :
                         x.calls[i].kind \in {"dc", "queued"} /\ x.calls[i].d = d /\ ~x.calls[i].done}
@@ -165,26 +177,22 @@ ConnectIntent(x) ==
 
 AppConnect(x, sig) ==
     LET y == ConnectIntent(x) IN
-    CASE ~x.live     -> y
-      [] x.present   -> EngineConnect([y EXCEPT !.policySettled = TRUE], sig, FALSE)
-      \* deferToLive().connect: whenLive() waits for the live wallet
-      [] x.hydrating -> AddCall(y, [kind |-> "ph", a |-> 0, d |-> 0, sig |-> sig, done |-> FALSE,
-                                    fresh |-> FALSE, run |-> x.run])
-      [] OTHER       -> y
+    IF x.published = "live"
+    THEN EngineConnect([y EXCEPT !.policySettled = TRUE], sig, FALSE)
+    ELSE AddCall(y, [kind |-> "ph", a |-> 0, d |-> 0, sig |-> sig, done |-> FALSE,
+                     fresh |-> FALSE, run |-> x.run])
 
 AppDisconnect(x, pausing) ==
     LET c == Len(x.calls) + 1
-        y == AddCall(x, [kind |-> "dc", a |-> 0, d |-> 0, sig |-> FALSE, done |-> FALSE,
-                         fresh |-> TRUE, run |-> x.run])
-    IN
-    CASE ~x.live     -> x
-      [] x.present   -> Disconnect([y EXCEPT !.policySettled = TRUE], c, pausing)
-      \* deferToLive().disconnect: store.forgetWallet and resolve
-      [] x.hydrating -> LET z == Forget(y) IN
-                        IF pausing /\ CanPause(z)
-                        THEN [z EXCEPT !.frame = [k |-> "forgotPlaceholder", d |-> 0, c |-> c, st |-> "", a |-> 0]]
-                        ELSE Enqueue(z, {[t |-> "wake", i |-> c, ok |-> TRUE]})
-      [] OTHER       -> x
+        y == AddCall(Cancel(x, "ph"), [kind |-> "dc", a |-> 0, d |-> 0, sig |-> FALSE, done |-> FALSE,
+                                       fresh |-> TRUE, run |-> x.run])
+    IN IF x.published = "live" \/ x.retained
+       THEN Disconnect([y EXCEPT !.policySettled = TRUE], c, pausing)
+       ELSE \* No injected wallet yet: forget without calling the engine.
+            LET z == Forget(y) IN
+            IF pausing /\ x.remembered /\ CanPause(z)
+            THEN [z EXCEPT !.frame = [k |-> "forgotPlaceholder", c |-> c]]
+            ELSE Enqueue(z, {[t |-> "wake", i |-> c, ok |-> TRUE]})
 
 -----------------------------------------------------------------------------
 (* Steps                                                                    *)
@@ -192,30 +200,38 @@ AppDisconnect(x, pausing) ==
 \* No synchronous run is in progress: the app's code can run, also before pending continuations
 AppCanAct == s.frame = None /\ ~AutoReconnectDue(s)
 
+WalletKind(x) ==
+    IF ~x.live THEN "absent"
+    ELSE IF x.present THEN "live"
+    ELSE IF x.hydrating THEN "placeholder" ELSE "absent"
+
 \* The task is over and its continuations ran: the next click, answer or registry change can come
-Idle == s.mq = {} /\ AppCanAct
+Idle == s.mq = {} /\ AppCanAct /\ s.published = WalletKind(s)
+
+CanCall == s.published # "absent" /\ s.userCalls < MaxUserCalls
 
 AutoReconnect ==
     /\ AutoReconnectDue(s)
     /\ s' = EngineConnect([s EXCEPT !.policySettled = TRUE], FALSE, TRUE)
 
 UserConnect ==
-    /\ AppCanAct /\ s.live /\ s.userCalls < MaxUserCalls
+    /\ AppCanAct /\ CanCall
     /\ \E sig \in BOOLEAN :
          s' = [AppConnect(s, sig) EXCEPT !.userCalls = @ + 1]
 
 Waiting(x, kind) == \E i \in DOMAIN x.calls : x.calls[i].kind = kind
 
 DisconnectAllowed(x) ==
+    /\ DisconnectBeforeLivePublication \/ x.published # "placeholder" \/ ~x.present
     /\ DisconnectWhilePlaceholderConnectWaits \/ ~Waiting(x, "ph")
     /\ DisconnectWhileConnectWaitsOnDisconnect \/ ~Waiting(x, "queued")
 
 UserDisconnect ==
-    /\ AppCanAct /\ s.live /\ s.userCalls < MaxUserCalls
+    /\ AppCanAct /\ CanCall
     /\ DisconnectAllowed(s)
     /\ s' = AppDisconnect([s EXCEPT !.userCalls = @ + 1], TRUE)
 
-ObserverCanCall == s.frame # None /\ ~AutoReconnectDue(s) /\ CanPause(s) /\ s.userCalls < MaxUserCalls
+ObserverCanCall == s.frame # None /\ ~AutoReconnectDue(s) /\ CanPause(s) /\ CanCall
 ObserverCall(x) == [x EXCEPT !.observerCalls = @ + 1, !.userCalls = @ + 1]
 
 \* A store.observable subscriber calls connect() during a store write
@@ -259,8 +275,7 @@ PlatformGrants ==
          /\ LET x == [s EXCEPT !.att[a] = AnsweredAttempt] IN
             s' = IF s.att[a].aborted
                  THEN x
-                 ELSE Pause(Remember(SettleJoins([x EXCEPT !.status = "connected", !.cur = 0], a)),
-                            [k |-> "remembered", d |-> 0, c |-> 0, st |-> "", a |-> 0])
+                 ELSE PauseOnWrite(x, Remember(SettleJoins([x EXCEPT !.status = "connected", !.cur = 0], a)))
 
 \* startConnect(): adapter.connect rejects; wallets.ts reconnect() then forgets on USER_REJECTED
 PlatformRefuses ==
@@ -290,8 +305,7 @@ PlatformRefusesDisconnect ==
          /\ LET x == Enqueue([s EXCEPT !.dis[d] = SettledDisconnect],
                              {[t |-> "wake", i |-> i, ok |-> FALSE] : i \in WaitersOn(s, d)})
             IN s' = IF s.dis[d].run = s.run /\ s.live
-                    THEN Pause(Remember([x EXCEPT !.status = "connected", !.cur = 0]),
-                               [k |-> "remembered", d |-> 0, c |-> 0, st |-> "", a |-> 0])
+                    THEN PauseOnWrite(x, Remember([x EXCEPT !.status = "connected", !.cur = 0]))
                     ELSE x
 
 \* A promise the model tracks settles
@@ -304,7 +318,7 @@ Microtask ==
          CASE m.t = "autoCatch" ->
                 \* wallets.ts reconnect(): catch, unless the run ended
                 s' = IF m.i = s.run /\ s.live
-                     THEN Pause(Forget(x), [k |-> "remembered", d |-> 0, c |-> 0, st |-> "", a |-> 0])
+                     THEN PauseOnWrite(x, Forget(x))
                      ELSE x
            [] c.done -> s' = x
            [] c.kind = "dc" ->
@@ -326,26 +340,32 @@ ExtensionLeaves ==
     /\ LET x == [s EXCEPT !.present = FALSE, !.sourceChanges = @ + 1] IN
        s' = IF x.status = "connecting" THEN GuardedAbort(x, x.cur) ELSE x
 
-\* The extension injects: the wallet list emits, then whenLive() waiters wake
+\* settleWithState retains the injected disconnect before debounceTime publishes the wallet.
 ExtensionJoins ==
     /\ Idle /\ ~s.present /\ s.sourceChanges < MaxSourceChanges
-    /\ LET x == [s EXCEPT !.present = TRUE, !.sourceChanges = @ + 1] IN
-       s' = Enqueue(x, {[t |-> "phWake", i |-> i, ok |-> TRUE] :
-                           i \in {j \in DOMAIN s.calls : s.calls[j].kind = "ph" /\ ~s.calls[j].done}})
+    /\ s' = [s EXCEPT !.present = TRUE, !.retained = s.live, !.sourceChanges = @ + 1]
+
+\* kheopskit.ts: latest = state; whenLive() waits for this publication.
+Publish ==
+    /\ AppCanAct /\ s.published # WalletKind(s)
+    /\ LET x == [s EXCEPT !.published = WalletKind(s)] IN
+       s' = IF x.published = "live"
+            THEN Enqueue(x, {[t |-> "phWake", i |-> i, ok |-> TRUE] :
+                              i \in {j \in DOMAIN s.calls : s.calls[j].kind = "ph"}})
+            ELSE x
 
 \* kheopskit.ts: hydration ends; whenLive() rejects for a wallet still missing
 HydrationEnds ==
     /\ Idle /\ s.live /\ s.hydrating
-    /\ s' = [s EXCEPT !.hydrating = FALSE,
-                      !.calls = [i \in DOMAIN s.calls |->
-                          IF s.calls[i].kind = "ph" /\ ~s.present
-                          THEN DoneCall ELSE s.calls[i]]]
+    /\ s' = [Cancel(s, "ph") EXCEPT !.hydrating = FALSE,
+                                    !.published = IF s.present THEN "live" ELSE "absent"]
 
 \* The last kheopskit$ subscriber leaves: createInjectedWallets$ teardown
 RunEnds ==
     /\ Idle /\ s.live
     /\ LET x == IF s.status = "connecting" THEN GuardedAbort(s, s.cur) ELSE s IN
-       s' = [x EXCEPT !.live = FALSE, !.status = "none", !.cur = 0, !.hydrating = FALSE,
+       s' = [x EXCEPT !.published = "absent", !.retained = FALSE,
+                      !.live = FALSE, !.status = "none", !.cur = 0, !.hydrating = FALSE,
                       !.calls = [i \in DOMAIN x.calls |->
                           IF x.calls[i].kind \in {"queued", "ph"}
                           THEN DoneCall ELSE x.calls[i]]]
@@ -354,6 +374,7 @@ RunEnds ==
 RunStarts ==
     /\ Idle /\ ~s.live /\ s.run < MaxRuns
     /\ s' = ([s EXCEPT !.live = TRUE, !.run = @ + 1, !.hydrating = TRUE,
+                                    !.published = IF s.present THEN "live" ELSE "placeholder", !.retained = s.present,
                                     !.status = "none", !.cur = 0,
                                     !.candidate = s.remembered, !.policySettled = FALSE,
                                     !.autoStarts = 0])
@@ -365,7 +386,7 @@ Next ==
     \/ PlatformGrants \/ PlatformRefuses
     \/ PlatformDisconnects \/ PlatformRefusesDisconnect
     \/ Microtask
-    \/ ExtensionLeaves \/ ExtensionJoins
+    \/ ExtensionLeaves \/ ExtensionJoins \/ Publish
     \/ HydrationEnds \/ RunEnds \/ RunStarts
 
 Spec == Init /\ [][Next]_s

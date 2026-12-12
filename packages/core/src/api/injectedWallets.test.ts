@@ -836,6 +836,52 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
+	it.each([false, true])(
+		"cancels earlier queued connects immediately (connect again: %s)",
+		async (connectAgain) => {
+			const platformDisconnect = createDeferred<void>();
+			const { sub, wallet, adapter } = setup({
+				disconnect: () => platformDisconnect.promise,
+			});
+			await wallet().connect();
+			const first = wallet().disconnect();
+			const queued = [wallet().connect(), wallet().connect()];
+			const last = wallet().disconnect();
+			await Promise.all(
+				queued.map((call) =>
+					expect(call).rejects.toMatchObject({ code: "ABORTED", walletId }),
+				),
+			);
+			expect(adapter.connect).toHaveBeenCalledTimes(1);
+			expect(rememberedWalletIds()).toEqual([]);
+			const later = connectAgain ? wallet().connect() : undefined;
+			platformDisconnect.resolve();
+			await Promise.all([first, last, later]);
+			expect(adapter.connect).toHaveBeenCalledTimes(connectAgain ? 2 : 1);
+			expect(wallet().status).toBe(connectAgain ? "connected" : "disconnected");
+			expect(rememberedWalletIds()).toEqual(connectAgain ? [walletId] : []);
+			sub.unsubscribe();
+		},
+	);
+
+	it("a disconnect() made as the pending disconnect settles cancels a queued connect already woken", async () => {
+		const platformDisconnect = createDeferred<void>();
+		const { sub, wallet, adapter } = setup({
+			disconnect: () => platformDisconnect.promise,
+		});
+		await wallet().connect();
+		const first = wallet().disconnect();
+		const queued = wallet().connect();
+		const last = first.then(() => wallet().disconnect());
+		platformDisconnect.resolve();
+		await expect(queued).rejects.toMatchObject({ code: "ABORTED", walletId });
+		await last;
+		expect(adapter.connect).toHaveBeenCalledTimes(1);
+		expect(wallet().status).toBe("disconnected");
+		expect(rememberedWalletIds()).toEqual([]);
+		sub.unsubscribe();
+	});
+
 	it("a connect during a pending disconnect keeps the wallet disconnected until the platform disconnect resolves, then connects again", async () => {
 		const platformDisconnect = createDeferred<void>();
 		const connect = vi.fn().mockResolvedValue("handle");

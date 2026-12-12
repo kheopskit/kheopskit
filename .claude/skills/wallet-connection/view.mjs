@@ -15,12 +15,19 @@ export const state = ({ s }) => {
 		statusWords[s.status],
 		s.remembered ? "remembered" : "forgotten",
 	];
-	if (!s.present)
+	if (s.published === "placeholder")
 		parts.push(
-			s.hydrating
-				? "extension missing, placeholder shown"
+			s.present
+				? "extension registered, placeholder still shown"
+				: "extension missing, placeholder shown",
+		);
+	else if (s.published === "absent")
+		parts.push(
+			s.present
+				? "extension registered, wallet not yet shown"
 				: "extension missing",
 		);
+	else if (!s.present) parts.push("extension missing, live wallet still shown");
 	if (s.quiet) parts.push("after your disconnect() resolved");
 	return parts.join(", ");
 };
@@ -51,9 +58,13 @@ export const step = (action, from, to) => {
 		case "AutoReconnect":
 			return "auto-reconnect calls connect()";
 		case "UserConnect":
-			return "you call connect()";
+			return from.s.published === "placeholder"
+				? "your connect() waits for the live wallet"
+				: "you call connect()";
 		case "UserDisconnect":
-			return "you call disconnect()";
+			return from.s.published === "placeholder"
+				? "you call disconnect() on the placeholder"
+				: "you call disconnect()";
 		case "UserAbort":
 			return "your connect() signal aborts";
 		case "ObserverConnects":
@@ -76,6 +87,10 @@ export const step = (action, from, to) => {
 			return "the extension leaves the registry";
 		case "ExtensionJoins":
 			return "the extension injects";
+		case "Publish":
+			if (to.s.published === "live") return "the live wallet appears";
+			if (to.s.published === "placeholder") return "the placeholder appears";
+			return "the wallet disappears";
 		case "HydrationEnds":
 			return "hydration ends";
 		case "RunEnds":

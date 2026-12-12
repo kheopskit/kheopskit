@@ -100,11 +100,11 @@ export type BaseWallet = {
 	 * discovered yet: its SDK handle and `sourceId` are absent and it is never
 	 * connected. On `kheopskit$` its `connect()` waits for the live wallet and
 	 * connects that one, rejecting with `WALLET_PENDING` if hydration ends first
-	 * and `ABORTED` if its `signal` fires or the subscription ends. On
-	 * `getHydratedSnapshot` it rejects with `WALLET_PENDING`. Its `disconnect()`
-	 * resolves at once, and on `kheopskit$` forgets the wallet first so it is
-	 * not reconnected when it injects, or calls the live wallet's
-	 * `disconnect()` once that one is discovered. Set on every wallet of
+	 * and `ABORTED` if its `signal` fires, the subscription ends or a later
+	 * `disconnect()` cancels the injected wallet's waiting connect. On
+	 * `getHydratedSnapshot` it rejects with `WALLET_PENDING`. On `kheopskit$`,
+	 * `disconnect()` forgets the wallet and disconnects a discovered extension
+	 * even while it is missing from the registry. Set on every wallet of
 	 * `kheopskit$` and of the hydrated snapshot; plugins leave it unset.
 	 */
 	isPlaceholder?: boolean;
@@ -139,7 +139,8 @@ export type BaseWallet = {
 	 * - **Idempotent.** On a connected wallet it resolves at once without
 	 *   touching the platform, unless a `disconnect()` still waits for the
 	 *   platform. It then waits for that disconnect to settle and connects
-	 *   again if the wallet ended up disconnected.
+	 *   again if the wallet ended up disconnected. A later `disconnect()`
+	 *   cancels that waiting connect with `ABORTED`.
 	 * - **Abortable.** See {@link ConnectOptions.signal}. There is no default
 	 *   timeout.
 	 * - **Settles with the state.** It resolves only after `kheopskit$` has

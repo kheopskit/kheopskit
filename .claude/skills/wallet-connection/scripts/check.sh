@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Model-checks WalletConnection.tla with TLC.
 #   check.sh                  the main config; must print "No error has been found"
-#   check.sh Findings.cfg     the known findings switched on; stops at the first property that breaks
+#   check.sh Findings.cfg     one run with bounds for the four disconnect races
 #   check.sh Chart.cfg        small bounds, for a full chart
 #   check.sh path/to/Any.cfg  a config anywhere, e.g. a copy with a property removed
 # SPEC=path/to/Other.tla check.sh   checks another copy of the spec (used by mutants.mjs)

@@ -13,11 +13,7 @@
 				".claude/skills/wallet-connection/view.mjs",
 				".claude/skills/wallet-connection/scripts/mutants.mjs"
 			],
-			"ignore": [
-				"e2e/mocks/**",
-				"scripts/dts-guard/**",
-				".claude/skills/wallet-connection/replays/**"
-			]
+			"ignore": ["e2e/mocks/**", "scripts/dts-guard/**"]
 		},
 		"packages/core": {
 			"ignore": ["src/utils/storage.ts"]
