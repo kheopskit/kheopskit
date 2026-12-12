@@ -1,5 +1,18 @@
 # kheopskit
 
+## 6.0.6
+
+### Patch Changes
+
+- [#250](https://github.com/kheopskit/kheopskit/pull/250) [`e34a65e`](https://github.com/kheopskit/kheopskit/commit/e34a65e1b99906f35c3d7dd098bd9d603c272f59) Thanks [@0xKheops](https://github.com/0xKheops)! - Ethereum accounts disappear when the wallet disconnects, even if it sends no account update. When access returns, KheopsKit checks the current chain before listing accounts again.
+
+- [#251](https://github.com/kheopskit/kheopskit/pull/251) [`a31a648`](https://github.com/kheopskit/kheopskit/commit/a31a648b5d61a21f86a78bd4d75d0ac0981cf602) Thanks [@0xKheops](https://github.com/0xKheops)! - On reload, Ethereum checks existing permissions and Solana requests a silent connection. If an injected wallet denies access or returns no accounts, it is forgotten and its cached accounts disappear as it disconnects. Temporary failures remain visible and can retry on the next load. Polkadot extensions and Solana wallets that ignore silent requests can still prompt.
+
+- [#247](https://github.com/kheopskit/kheopskit/pull/247) [`0fc2cd4`](https://github.com/kheopskit/kheopskit/commit/0fc2cd490aef943de380125dda381f20089d732a) Thanks [@0xKheops](https://github.com/0xKheops)! - A disconnected injected wallet stays disconnected even if its extension appears or disappears during page load. Disconnecting cancels earlier connection requests waiting for the extension or for a previous disconnect. Those requests reject with `ABORTED`.
+- Updated dependencies [[`e34a65e`](https://github.com/kheopskit/kheopskit/commit/e34a65e1b99906f35c3d7dd098bd9d603c272f59), [`a31a648`](https://github.com/kheopskit/kheopskit/commit/a31a648b5d61a21f86a78bd4d75d0ac0981cf602), [`0fc2cd4`](https://github.com/kheopskit/kheopskit/commit/0fc2cd490aef943de380125dda381f20089d732a)]:
+  - @kheopskit/core@6.0.6
+  - @kheopskit/react@6.0.6
+
 ## 6.0.5
 
 ### Patch Changes
