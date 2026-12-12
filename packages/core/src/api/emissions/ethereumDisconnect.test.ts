@@ -66,13 +66,17 @@ it.each(["connect", "reload"])(
 		const from = page.frames.length;
 		wallet.disconnectAll();
 		wallet.answerChainRead();
-		await settle();
+		wallet.stallChainRead();
+		await vi.advanceTimersByTimeAsync(100);
 		await connecting;
 		expect(page.frames.slice(from).flatMap((frame) => frame.accounts)).toEqual(
 			[],
 		);
 		expect(page.wallet(wallet.label).status).toBe("connected");
 		wallet.connectAll();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(page.frames.at(-1)?.accounts).toEqual([]);
+		wallet.answerChainRead();
 		await settle();
 		expect(page.frames.at(-1)?.accounts).toEqual(["Test/ethereum Alice @1"]);
 	},
