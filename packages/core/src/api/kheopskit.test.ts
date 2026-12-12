@@ -1108,7 +1108,7 @@ describe("kheopskitRun$ hydration end", () => {
 		expect(states.at(-1)?.accounts).toEqual([]);
 	});
 
-	it("a restored WalletConnect session disconnected from the app during hydration shows disconnected without its cached accounts at once (#229)", async () => {
+	const restoredSession = (disconnect?: () => Promise<void>) => {
 		const walletConnectId = WALLET_CONNECT_WALLET_ID as WalletId;
 		const store = memoryStore();
 		store.setCachedState(
@@ -1138,7 +1138,8 @@ describe("kheopskitRun$ hydration end", () => {
 			status: isConnected ? "connected" : "disconnected",
 			isConnected,
 			connect: async () => {},
-			disconnect: async () => connector$.next(connectorReading(false)),
+			disconnect:
+				disconnect ?? (async () => connector$.next(connectorReading(false))),
 		});
 		const base = polkadot();
 		const pendingWalletConnectAccounts: KheopskitPlatform = {
@@ -1151,17 +1152,21 @@ describe("kheopskitRun$ hydration end", () => {
 					getWalletConnectAccounts$: () => new Subject(),
 				}),
 		};
-		const states = subscribe(
-			{
-				platforms: [pendingWalletConnectAccounts],
-				walletConnect: {
-					type: "walletconnect",
-					metadata: { name: "Test Dapp", description: "", url: "", icons: [] },
-					getWallet$: () => connector$,
-				},
+		const config: Partial<KheopskitConfig> = {
+			platforms: [pendingWalletConnectAccounts],
+			walletConnect: {
+				type: "walletconnect",
+				metadata: { name: "Test Dapp", description: "", url: "", icons: [] },
+				getWallet$: () => connector$,
 			},
-			store,
-		);
+		};
+		return { config, store, walletConnectId, connector$, connectorReading };
+	};
+
+	it("disconnecting a restored WalletConnect session clears cached accounts immediately and on reload", async () => {
+		const { config, store, walletConnectId, connector$, connectorReading } =
+			restoredSession();
+		const states = subscribe(config, store);
 		await vi.advanceTimersByTimeAsync(0);
 		connector$.next(connectorReading(false));
 		await vi.advanceTimersByTimeAsync(50);
@@ -1178,11 +1183,72 @@ describe("kheopskitRun$ hydration end", () => {
 		]);
 
 		await walletIn(states, walletConnectId)?.disconnect();
+		const reload = firstValueFrom(kheopskitRun$(config, { store }));
+		await vi.advanceTimersByTimeAsync(0);
+		const reloaded = await reload;
+		expect(reloaded.wallets.find((w) => w.id === walletConnectId)?.status).toBe(
+			"disconnected",
+		);
+		expect(reloaded.accounts).toEqual([]);
 		expect(await hydratingAt(states, 1)).toBe(true);
 
 		expect(walletIn(states, walletConnectId)?.status).toBe("disconnected");
 		expect(states.at(-1)?.accounts).toEqual([]);
 		expect(await hydratingAt(states, 400)).toBe(false);
+	});
+
+	it("keeps other wallets and accounts when clearing the saved WalletConnect session", async () => {
+		const { config, store, walletConnectId, connector$, connectorReading } =
+			restoredSession();
+		const cached = store.getCachedState();
+		const other = cachedWalletOf("polkadot:talisman", "Talisman");
+		store.setCachedState(
+			[...cached.wallets, other],
+			[...cached.accounts, ...cachedTalismanAccounts],
+		);
+		connector$.next(connectorReading(true));
+		const states = subscribe(config, store);
+		await vi.advanceTimersByTimeAsync(100);
+		await walletIn(states, walletConnectId)?.disconnect();
+		expect(store.getCachedState()).toEqual({
+			wallets: [{ ...cached.wallets[0], isConnected: false }, other],
+			accounts: cachedTalismanAccounts,
+		});
+	});
+
+	it("a rejected WalletConnect disconnect preserves the saved session", async () => {
+		const { config, store, walletConnectId, connector$, connectorReading } =
+			restoredSession(async () => {
+				throw new Error("busy");
+			});
+		const before = store.getCachedState();
+		connector$.next(connectorReading(true));
+		const states = subscribe(config, store);
+		await vi.advanceTimersByTimeAsync(100);
+		await expect(
+			walletIn(states, walletConnectId)?.disconnect(),
+		).rejects.toThrow("busy");
+		expect(store.getCachedState()).toEqual(before);
+	});
+
+	it("a delayed session update cannot save WalletConnect as connected after disconnect", async () => {
+		const { config, store, walletConnectId, connector$, connectorReading } =
+			restoredSession(async () => {});
+		connector$.next(connectorReading(true));
+		const states = subscribe(config, store);
+		await vi.advanceTimersByTimeAsync(3100);
+		expect(states.at(-1)?.isHydrating).toBe(false);
+		await walletIn(states, walletConnectId)?.disconnect();
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(store.getCachedState().wallets).toMatchObject([
+			{ id: walletConnectId, isConnected: false },
+		]);
+		connector$.next(connectorReading(false));
+		connector$.next(connectorReading(true));
+		await vi.advanceTimersByTimeAsync(1000);
+		expect(store.getCachedState().wallets).toMatchObject([
+			{ id: walletConnectId, isConnected: true },
+		]);
 	});
 
 	describe("persistence", () => {

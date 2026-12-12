@@ -25,7 +25,7 @@ import { logObservable } from "../utils/logObservable";
 import { createRegistryReads$ } from "../utils/registryReads";
 import { sortAccounts } from "../utils/sortAccounts";
 import { sortWallets } from "../utils/sortWallets";
-import type { WalletId } from "../utils/WalletId";
+import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../utils/WalletId";
 import { type AccountsFrame, getAccounts$ } from "./accounts";
 import { resolveConfig } from "./config";
 import { abortedError, walletPendingError } from "./errors";
@@ -42,7 +42,7 @@ import type {
 	KheopskitState,
 	WalletConnectWallet,
 } from "./types";
-import { isInjectedWallet, isWalletConnectWallet } from "./types";
+import { isWalletConnectWallet } from "./types";
 import { getWallets$ } from "./wallets";
 
 export type { KheopskitConfig, KheopskitState } from "./types";
@@ -185,7 +185,30 @@ export const kheopskitRun$ = <
 				wrapped.set(wallet, deferred);
 				return deferred;
 			}
-			if (!isInjectedWallet(wallet)) return wallet;
+			if (isWalletConnectWallet(wallet)) {
+				if (!wallet.isConnected) return wallet;
+				const session = walletConnectSession;
+				const connector = {
+					...wallet,
+					disconnect: async () => {
+						await wallet.disconnect();
+						if (session !== walletConnectSession) return;
+						disconnectedSession = session;
+						const cached = store.getCachedState();
+						if (
+							!cached.wallets.some(
+								(w) => w.id === wallet.id && w.isConnected,
+							) &&
+							!cached.accounts.some((a) => a.walletId === wallet.id)
+						)
+							return;
+						const snapshot = withoutWalletConnectSession(cached);
+						store.setCachedState(snapshot.wallets, snapshot.accounts);
+					},
+				};
+				wrapped.set(wallet, connector);
+				return connector;
+			}
 			const settled: BaseWallet = {
 				...wallet,
 				connect: async (options) => {
@@ -208,12 +231,15 @@ export const kheopskitRun$ = <
 		const registryReads$ = createRegistryReads$().pipe(
 			shareReplay({ bufferSize: 1, refCount: true }),
 		);
-		let walletConnectSessionReported = false;
+		let walletConnectSession = 0;
+		let disconnectedSession: number | undefined;
+		let sessionActive = false;
 		const walletConnect$ = kc.walletConnect
 			?.getWallet$({ config: kc, store, registryReads$ })
 			.pipe(
 				tap((wallet) => {
-					if (wallet?.isConnected) walletConnectSessionReported = true;
+					if (wallet?.isConnected && !sessionActive) walletConnectSession++;
+					sessionActive = !!wallet?.isConnected;
 				}),
 				shareReplay({ bufferSize: 1, refCount: true }),
 			);
@@ -226,7 +252,7 @@ export const kheopskitRun$ = <
 			cached: BaseWallet | WalletConnectWallet,
 		): BaseWallet["status"] =>
 			isWalletConnectWallet(live) &&
-			!walletConnectSessionReported &&
+			walletConnectSession === 0 &&
 			live.status === "disconnected" &&
 			cached.status === "connecting"
 				? "connecting"
@@ -372,11 +398,13 @@ export const kheopskitRun$ = <
 				),
 				// Debounce to avoid excessive writes
 				debounceTime(1000),
+				map((state) => ({ ...state, session: walletConnectSession })),
 				// Only persist if the serialized snapshot would actually change.
 				// Compare the persisted fields (not just ids): an Ethereum chain switch
 				// keeps the same account id but changes the cached chainId, so an
 				// id-only comparator would skip persisting it.
 				distinctUntilChanged((prev, curr) => {
+					if (prev.session !== curr.session) return false;
 					const prevWalletKeys = prev.wallets.items.map(persistedWalletKey);
 					const currWalletKeys = curr.wallets.items.map(persistedWalletKey);
 					const prevAccountKeys = prev.accounts.items.map(accountChangeKey);
@@ -387,12 +415,16 @@ export const kheopskitRun$ = <
 					);
 				}),
 			)
-			.subscribe(({ wallets, accounts }) => {
-				const snapshot = persistedSnapshot(
+			.subscribe(({ wallets, accounts, session }) => {
+				const live = persistedSnapshot(
 					wallets.items,
 					accounts.items,
 					store.getCachedState(),
 				);
+				const snapshot =
+					session === disconnectedSession
+						? withoutWalletConnectSession(live)
+						: live;
 
 				if (kc.debug) {
 					console.debug("[kheopskit] persisting state snapshot:", {
@@ -484,6 +516,19 @@ const reconnectSettled = (
 		live.accounts.some((a) => a.walletId === cached.id)
 	);
 };
+
+const withoutWalletConnectSession = ({
+	wallets,
+	accounts,
+}: {
+	wallets: CachedWallet[];
+	accounts: CachedAccount[];
+}) => ({
+	wallets: wallets.map((w) =>
+		w.id === WALLET_CONNECT_WALLET_ID ? { ...w, isConnected: false } : w,
+	),
+	accounts: accounts.filter((a) => a.walletId !== WALLET_CONNECT_WALLET_ID),
+});
 
 /**
  * A wallet still connecting keeps its previous cache entry and accounts:

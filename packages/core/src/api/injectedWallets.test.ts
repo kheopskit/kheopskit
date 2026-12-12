@@ -732,7 +732,7 @@ describe("createInjectedWallets$", () => {
 		sub.unsubscribe();
 	});
 
-	it("a disconnect started from the emission that first shows the wallet connected leaves it forgotten", async () => {
+	it("disconnecting on the first connected emission leaves the wallet forgotten and all subscribers disconnected", async () => {
 		const disconnect = vi.fn(async () => {});
 		const { sub, wallets$, wallet } = setup({ disconnect });
 
@@ -741,9 +741,20 @@ describe("createInjectedWallets$", () => {
 			if (shown?.isConnected && disconnecting.length === 0)
 				disconnecting.push(shown.disconnect());
 		});
+		const later: string[] = [];
+		const laterSub = wallets$.subscribe(([shown]) => {
+			if (shown) later.push(shown.status);
+		});
 		await wallet().connect();
 		await Promise.all(disconnecting);
+		laterSub.unsubscribe();
 
+		expect(later).toEqual([
+			"disconnected",
+			"connecting",
+			"connected",
+			"disconnected",
+		]);
 		expect(disconnecting).toHaveLength(1);
 		expect(disconnect).toHaveBeenCalledTimes(1);
 		expect(wallet().isConnected).toBe(false);

@@ -81,6 +81,69 @@ describe("createKheopskitStore", () => {
 			expect(() => kstore.rememberWallet("" as WalletId)).toThrow();
 		});
 
+		it("retries a failed forget without notifying observers again", () => {
+			const storage = createMemoryStorage();
+			const store = createKheopskitStore({ storage });
+			const id = "polkadot:talisman" as WalletId;
+			store.rememberWallet(id);
+			const listener = vi.fn();
+			const sub = store.observable.subscribe(listener);
+			const write = vi.spyOn(storage, "setItem").mockImplementationOnce(() => {
+				throw new DOMException("full", "QuotaExceededError");
+			});
+			store.forgetWallet(id);
+			expect(listener).toHaveBeenLastCalledWith({ remembered: [] });
+			listener.mockClear();
+			store.forgetWallet(id);
+			store.forgetWallet(id);
+			expect(write).toHaveBeenCalledTimes(2);
+			expect(storage.getItem(STORAGE_KEY)).toBe(
+				JSON.stringify({ remembered: [] }),
+			);
+			expect(listener).not.toHaveBeenCalled();
+			sub.unsubscribe();
+		});
+
+		it("keeps a pending remember across reads while unobserved and respects newer storage", () => {
+			const storage = createMemoryStorage();
+			const store = createKheopskitStore({ storage });
+			const id = "polkadot:talisman" as WalletId;
+			const fail = () => {
+				throw new DOMException("full", "QuotaExceededError");
+			};
+			const write = vi.spyOn(storage, "setItem").mockImplementationOnce(fail);
+			store.rememberWallet(id);
+			store.setCachedState([], []);
+			expect(
+				JSON.parse(storage.getItem(STORAGE_KEY) ?? "{}").remembered,
+			).toEqual([id]);
+
+			write.mockImplementationOnce(fail);
+			store.forgetWallet(id);
+			const newer = JSON.stringify({ remembered: ["polkadot:other"] });
+			storage.setItem(STORAGE_KEY, newer);
+			store.forgetWallet(id);
+			expect(storage.getItem(STORAGE_KEY)).toBe(newer);
+		});
+
+		it("does not retry over a newer write while another tab's event is pending", () => {
+			const store = createKheopskitStore();
+			const sub = store.observable.subscribe();
+			const id = "polkadot:talisman" as WalletId;
+			const write = vi
+				.spyOn(Storage.prototype, "setItem")
+				.mockImplementationOnce(() => {
+					throw new DOMException("full", "QuotaExceededError");
+				});
+			store.rememberWallet(id);
+			write.mockRestore();
+			const newer = JSON.stringify({ remembered: [id, "polkadot:other"] });
+			localStorage.setItem(STORAGE_KEY, newer);
+			store.rememberWallet(id);
+			expect(localStorage.getItem(STORAGE_KEY)).toBe(newer);
+			sub.unsubscribe();
+		});
+
 		it("forgetWallet removes wallet from remembered", () => {
 			const existingData = {
 				remembered: ["polkadot:talisman", "polkadot:polkadot-js"] as WalletId[],

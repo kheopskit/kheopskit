@@ -1,9 +1,11 @@
 import {
 	BehaviorSubject,
 	combineLatest,
+	concatMap,
 	distinctUntilChanged,
 	map,
 	Observable,
+	of,
 	shareReplay,
 	tap,
 } from "rxjs";
@@ -344,6 +346,7 @@ export const createInjectedWallets$ = <
 					}),
 				),
 				distinctUntilChanged(walletsEqual),
+				concatMap((wallets) => of(wallets)),
 			)
 			.subscribe(subscriber);
 
