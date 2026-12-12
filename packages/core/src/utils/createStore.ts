@@ -18,7 +18,13 @@ export const createStore = <T>(
 
 	const latestValue = () => {
 		if (syncsAcrossTabs && (observers === 0 || pending !== undefined)) {
-			const value = storage.getItem(key);
+			let value: string | null;
+			try {
+				value = storage.getItem(key);
+			} catch (error) {
+				if (pending !== undefined) return subject.getValue();
+				throw error;
+			}
 			if (pending === undefined || value !== persisted) {
 				pending = undefined;
 				persisted = value;

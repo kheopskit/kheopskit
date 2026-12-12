@@ -144,6 +144,36 @@ describe("createKheopskitStore", () => {
 			sub.unsubscribe();
 		});
 
+		it("keeps disconnects in memory when reads and writes are denied until recovery", () => {
+			const store = createKheopskitStore();
+			const listener = vi.fn();
+			const sub = store.observable.subscribe(listener);
+			store.rememberWallet("polkadot:talisman");
+			store.rememberWallet("polkadot:other");
+			const denied = () => {
+				throw new DOMException("denied", "SecurityError");
+			};
+			const read = vi
+				.spyOn(Storage.prototype, "getItem")
+				.mockImplementation(denied);
+			const write = vi
+				.spyOn(Storage.prototype, "setItem")
+				.mockImplementation(denied);
+			try {
+				store.forgetWallet("polkadot:talisman");
+				store.forgetWallet("polkadot:other");
+				expect(listener).toHaveBeenLastCalledWith({ remembered: [] });
+			} finally {
+				read.mockRestore();
+				write.mockRestore();
+				sub.unsubscribe();
+			}
+			store.forgetWallet("polkadot:talisman");
+			expect(
+				JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").remembered,
+			).toEqual([]);
+		});
+
 		it("forgetWallet removes wallet from remembered", () => {
 			const existingData = {
 				remembered: ["polkadot:talisman", "polkadot:polkadot-js"] as WalletId[],
