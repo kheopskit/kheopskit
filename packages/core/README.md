@@ -496,6 +496,11 @@ directly with wallets that are already connected, waits until each of them has
 answered. `kheopskit$` subscribes before any wallet is connected, so it never
 waits.
 
+When an injected Ethereum provider sends `disconnect`, its accounts disappear
+immediately. The wallet stays connected to the app so it can report new
+accounts. If accounts return before the provider announces a chain, kheopskit
+reads `eth_chainId` again and waits up to two seconds for the answer.
+
 A wallet whose account stream errors, such as an extension whose
 `accounts.subscribe` throws, stays `connected` and lists no accounts until it
 reconnects. Kheopskit logs a warning and sets no `wallet.error`. The next cache

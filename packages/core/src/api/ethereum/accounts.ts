@@ -147,24 +147,73 @@ const getInjectedWalletAccounts$ = (
 
 			let accountEvents = 0;
 			let chainEvents = 0;
+			let awaitingAccounts = false;
+			let awaitingChain = false;
+			let pendingAddresses: string[] | undefined;
 
-			const handleAccountsChanged = (addrs: string[]) => {
+			const reportChain = (chainId: number | undefined) => {
+				awaitingChain = false;
+				chainId$.next(chainId);
+				if (pendingAddresses) {
+					const addresses = pendingAddresses;
+					pendingAddresses = undefined;
+					addresses$.next(addresses);
+				}
+			};
+
+			const reportAccounts = (addresses: string[]) => {
+				pendingAddresses = undefined;
+				awaitingAccounts = !addresses.length;
+				if (!addresses.length || !awaitingChain) {
+					addresses$.next(addresses);
+					return;
+				}
+				pendingAddresses = addresses;
+				const read = ++chainEvents;
+				void readChainId(wallet.provider).then((chainId) => {
+					if (read === chainEvents && !subscriber.closed) reportChain(chainId);
+				});
+			};
+
+			const readAccounts = () => {
+				const read = ++accountEvents;
+				wallet.provider.request({ method: "eth_accounts" }).then(
+					(addresses) => {
+						if (read === accountEvents && !subscriber.closed)
+							reportAccounts(addresses);
+					},
+					(error) => {
+						if (read !== accountEvents || subscriber.closed) return;
+						console.error("Failed to get accounts", error);
+						reportAccounts([]);
+					},
+				);
+			};
+
+			const handleAccountsChanged = (addresses: string[]) => {
 				accountEvents++;
-				addresses$.next(addrs);
+				reportAccounts(addresses);
 			};
 
 			const handleChainChanged = (chainIdHex: unknown) => {
+				const chainId = normalizeEvmChainId(chainIdHex);
+				if (chainId === undefined && awaitingChain) return;
 				chainEvents++;
-				chainId$.next(normalizeEvmChainId(chainIdHex));
+				reportChain(chainId);
 			};
 
 			const handleConnect = (connectInfo: { chainId?: unknown }) => {
-				chainEvents++;
-				chainId$.next(normalizeEvmChainId(connectInfo?.chainId));
+				handleChainChanged(connectInfo?.chainId);
+				if (awaitingAccounts) readAccounts();
 			};
 
 			const handleDisconnect = () => {
+				accountEvents++;
 				chainEvents++;
+				pendingAddresses = undefined;
+				awaitingAccounts = true;
+				awaitingChain = true;
+				addresses$.next([]);
 				chainId$.next(undefined);
 			};
 
@@ -174,19 +223,8 @@ const getInjectedWalletAccounts$ = (
 			wallet.provider.on("connect", handleConnect);
 			wallet.provider.on("disconnect", handleDisconnect);
 
-			const accountEventsBeforeRead = accountEvents;
-			const accountsOutdated = () => accountEvents !== accountEventsBeforeRead;
-			wallet.provider
-				.request({ method: "eth_accounts" })
-				.then((addrs: string[]) => {
-					if (!accountsOutdated()) addresses$.next(addrs);
-				})
-				.catch((err) => {
-					console.error("Failed to get accounts", err);
-					if (!accountsOutdated()) addresses$.next([]);
-				});
-
 			const chainEventsBeforeRead = chainEvents;
+			readAccounts();
 			const chainOutdated = () => chainEvents !== chainEventsBeforeRead;
 			wallet.provider
 				.request({ method: "eth_chainId" })

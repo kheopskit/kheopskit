@@ -334,11 +334,6 @@ const ethereumScenarios = (behavior: EthereumBehavior) => {
 	};
 };
 
-const DISCONNECT_EVENT_FIRST = [
-	'disconnectAllEvents: ["disconnect","accountsChanged"]',
-	'disconnectAllEvents: ["disconnect"]',
-];
-
 describeVariants(
 	"an Ethereum",
 	variantsOf<EthereumBehavior>(ETHEREUM_BASELINE, {
@@ -357,6 +352,7 @@ describeVariants(
 			["disconnect"],
 		],
 		connectAllEvents: [
+			["connect"],
 			["connect", "accountsChanged"],
 			["accountsChanged", "connect"],
 		],
@@ -370,17 +366,6 @@ describeVariants(
 	}),
 	ethereumScenarios,
 	{
-		"a Disconnect All in the wallet": {
-			issue: 201,
-			variants: DISCONNECT_EVENT_FIRST,
-		},
-		"a Disconnect All, then a Connect All in the wallet": {
-			issue: 201,
-			variants: [
-				'disconnectAllEvents: ["accountsChanged","disconnect"]',
-				...DISCONNECT_EVENT_FIRST,
-			],
-		},
 		"a reload after a Disconnect All in the wallet": REVOKED_RELOAD,
 		"a page load after a Disconnect All in the wallet": promptsWhenRevoked(
 			REVOKED_WITHOUT_PROMPT.ethereum,
