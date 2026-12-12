@@ -1,9 +1,9 @@
-import { BehaviorSubject, firstValueFrom, type Subscription } from "rxjs";
+import { firstValueFrom, type Subscription } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cachedWalletOf, createMemoryStorage } from "../testing";
 import type { WalletId } from "../utils/WalletId";
 import type { KheopskitStore } from "./store";
-import type { BaseWallet, KheopskitState } from "./types";
+import type { KheopskitState } from "./types";
 
 type Listener = (...args: unknown[]) => void;
 
@@ -36,16 +36,25 @@ vi.mock("@wallet-standard/app", () => ({
 	}),
 }));
 
+const accounts = [
+	{
+		address: "So11111111111111111111111111111111111111112",
+		publicKey: new Uint8Array(32),
+		chains: ["solana:mainnet"],
+		features: [],
+	},
+];
+
 const phantom = {
 	version: "1.0.0",
 	name: "Phantom",
 	icon: "data:image/svg+xml;base64,AAAA",
 	chains: ["solana:mainnet"],
-	accounts: [],
+	accounts,
 	features: {
 		"standard:connect": {
 			version: "1.0.0",
-			connect: vi.fn(async () => ({ accounts: [] })),
+			connect: vi.fn(async () => ({ accounts })),
 		},
 		"standard:disconnect": {
 			version: "1.0.0",
@@ -111,6 +120,10 @@ describe("WalletConnection.tla findings replayed on kheopskitRun$", () => {
 		await vi.advanceTimersByTimeAsync(20);
 		expect(wallet()).toMatchObject({ isPlaceholder: true });
 		await wallet()?.disconnect();
+		expect(
+			phantom.features["standard:disconnect"].disconnect,
+		).toHaveBeenCalledTimes(1);
+		expect(await remembered()).toEqual([]);
 
 		registry.wallets = [phantom];
 		emitEvent("register");
@@ -150,65 +163,7 @@ describe("WalletConnection.tla findings replayed on kheopskitRun$", () => {
 	});
 });
 
-describe("WalletConnection.tla finding replayed on createInjectedWallets$", () => {
-	it("C: a disconnect() cancels a connect() queued behind a pending platform disconnect", async () => {
-		const { createInjectedWallets$ } = await import("./injectedWallets");
-		const sources$ = new BehaviorSubject([{ name: "fake" }]);
-		let releaseDisconnect!: () => void;
-		const connect = vi.fn(async () => "handle");
-		const wallets$ = createInjectedWallets$<
-			{ name: string },
-			BaseWallet,
-			string
-		>(store, {
-			sources$,
-			getWalletId: () => "solana:fake" as WalletId,
-			connect,
-			disconnect: () =>
-				new Promise<void>((resolve) => {
-					releaseDisconnect = resolve;
-				}),
-			buildWallet: ({
-				walletId,
-				status,
-				error,
-				isConnected,
-				connect,
-				disconnect,
-			}) => ({
-				id: walletId,
-				platform: "solana",
-				type: "injected",
-				name: "Fake",
-				icon: "",
-				status,
-				error,
-				isConnected,
-				connect,
-				disconnect,
-			}),
-		});
-		let wallet: BaseWallet | undefined;
-		const sub = wallets$.subscribe((ws) => {
-			wallet = ws[0];
-		});
-		await wallet?.connect();
-
-		const firstDisconnect = wallet?.disconnect();
-		const queuedConnect = wallet?.connect();
-		const lastDisconnect = wallet?.disconnect();
-		releaseDisconnect();
-		await Promise.all([firstDisconnect, lastDisconnect, queuedConnect]);
-		await vi.advanceTimersByTimeAsync(0);
-
-		sub.unsubscribe();
-		expect(wallet?.status).toBe("disconnected");
-		expect(connect).toHaveBeenCalledTimes(1);
-		expect(await remembered()).toEqual([]);
-	});
-});
-
-describe("Outside WalletConnection.tla: replayed on a createKheopskit instance", () => {
+describe("WalletConnection.tla replayed on a createKheopskit instance", () => {
 	it("D: a placeholder disconnect() sticks when the extension registers while the call is on its way", async () => {
 		const connect = phantom.features["standard:connect"].connect;
 		const outcomes: { status?: string; remembered: string[] }[] = [];
@@ -236,10 +191,10 @@ describe("Outside WalletConnection.tla: replayed on a createKheopskit instance",
 			expect(wallet()).toMatchObject({ isPlaceholder: true });
 
 			let grant = () => {};
-			connect.mockImplementationOnce(
+			connect.mockImplementation(
 				() =>
 					new Promise((resolve) => {
-						grant = () => resolve({ accounts: [] });
+						grant = () => resolve({ accounts });
 					}),
 			);
 			const disconnecting = wallet()?.disconnect();

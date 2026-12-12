@@ -28,6 +28,7 @@ import { sortWallets } from "../utils/sortWallets";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../utils/WalletId";
 import { type AccountsFrame, getAccounts$ } from "./accounts";
 import { resolveConfig } from "./config";
+import { createDeferredConnects } from "./deferredConnects";
 import { abortedError, walletPendingError } from "./errors";
 import { getHydratedSnapshot } from "./hydration";
 import { reconnectCandidates$ } from "./reconnectPolicy";
@@ -97,6 +98,8 @@ export const kheopskitRun$ = <
 		let latest: KheopskitState | undefined;
 		let closed = false;
 		const waiters = new Set<StateWaiter>();
+		const pendingDiscovery = createDeferredConnects();
+		const injectedDisconnects = new Map<WalletId, BaseWallet["disconnect"]>();
 		const liveWaiters = new Set<(state: KheopskitState | undefined) => void>();
 		const wrapped = new WeakMap<
 			BaseWallet | WalletConnectWallet,
@@ -160,17 +163,28 @@ export const kheopskitRun$ = <
 			placeholder: BaseWallet | WalletConnectWallet,
 		): BaseWallet | WalletConnectWallet => ({
 			...placeholder,
-			connect: async (options) => {
-				const live = await whenLive(placeholder.id, options?.signal);
-				if (closed) throw abortedError(placeholder.id, "connect");
-				await live.connect(options);
-			},
+			connect: (options) =>
+				pendingDiscovery.defer(
+					placeholder.id,
+					options?.signal,
+					(signal) => whenLive(placeholder.id, signal),
+					(live) => {
+						if (closed) throw abortedError(placeholder.id, "connect");
+						return live.connect(options);
+					},
+				),
 			disconnect: async () => {
 				if (closed) return;
-				const live = latest?.wallets.find(
-					(w) => w.id === placeholder.id && !w.isPlaceholder,
-				);
-				if (live) return live.disconnect();
+				if (!isWalletConnectWallet(placeholder)) {
+					const disconnect = injectedDisconnects.get(placeholder.id);
+					if (disconnect) return disconnect();
+					pendingDiscovery.cancel(placeholder.id);
+				} else {
+					const live = latest?.wallets.find(
+						(w) => w.id === placeholder.id && !w.isPlaceholder,
+					);
+					if (live) return live.disconnect();
+				}
 				store.forgetWallet(placeholder.id);
 			},
 		});
@@ -219,11 +233,14 @@ export const kheopskitRun$ = <
 				},
 				disconnect: async () => {
 					if (closed) throw abortedError(wallet.id, "disconnect");
+					pendingDiscovery.cancel(wallet.id);
 					await wallet.disconnect();
 					supersede(wallet.id, false);
 					await whenState(wallet.id, false);
 				},
 			};
+			if (cachedWallets.some((cached) => cached.id === wallet.id))
+				injectedDisconnects.set(wallet.id, settled.disconnect);
 			wrapped.set(wallet, settled);
 			return settled;
 		};

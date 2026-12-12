@@ -253,9 +253,10 @@ A placeholder wallet is never connected. Its `connect()` waits for kheopskit to
 discover the live wallet with the same id and connects that one. It rejects
 with `WALLET_PENDING` if hydration ends first, and with `ABORTED` if its
 `signal` fires or the last subscriber unsubscribes while it waits. Its
-`disconnect()` forgets the wallet and resolves at once, so kheopskit does not
-reconnect it when it injects. Once the live wallet is discovered, it calls the
-live wallet's `disconnect()` instead. A cached wallet that kheopskit has already
+`disconnect()` forgets the wallet and cancels any earlier injected wallet
+`connect()` still waiting for discovery. If the extension has already been
+discovered, kheopskit disconnects it even if it briefly left the registry or
+the app still sees the placeholder. A cached wallet that kheopskit has already
 discovered is no longer a placeholder. It carries its live `connect()` and
 `disconnect()` and shows `status: "connecting"` while its reconnect runs, and
 its `connect()` joins that reconnect. A Polkadot wallet's `extension` stays
@@ -399,7 +400,8 @@ code:
   disconnected wallet resolve at once without asking the platform. A
   `connect()` made while a `disconnect()` still waits for the platform waits
   for that disconnect to settle, then connects if the wallet ended up
-  disconnected.
+  disconnected. A later `disconnect()` cancels that waiting `connect()`
+  immediately with `ABORTED`. A new `connect()` can still start after it.
 - **Abortable.** `connect({ signal })` rejects that caller with `ABORTED` when
   the signal fires before the platform answers. Other callers keep waiting.
   The attempt itself is abandoned once every caller that passed a signal has
