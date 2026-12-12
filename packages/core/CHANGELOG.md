@@ -1,5 +1,29 @@
 # @kheopskit/core
 
+## 6.0.5
+
+### Patch Changes
+
+- [#246](https://github.com/kheopskit/kheopskit/pull/246) [`c09519a`](https://github.com/kheopskit/kheopskit/commit/c09519a4a7f4ce453e1ce2d402860a61e3886fc9) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed three ways a disconnected wallet could appear connected again. All subscribers to an injected wallet stream now see connection changes in order. A successful WalletConnect disconnect clears the saved session and accounts before a reload. After a failed storage write, the next wallet update retries the save even if the remembered list is unchanged.
+
+- [#231](https://github.com/kheopskit/kheopskit/pull/231) [`86736bd`](https://github.com/kheopskit/kheopskit/commit/86736bd6a9b8b759ce683d8b290645b29c79611b) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: disconnecting a wallet from the app after its automatic reconnect failed on a reload now shows the wallet `disconnected` without the accounts cached from the previous visit. Before, `kheopskit$` kept the failed reconnect's `error` on the wallet and listed those cached accounts until hydration ended. On an injected wallet, `disconnect()` now clears the wallet's `error`.
+
+- [#230](https://github.com/kheopskit/kheopskit/pull/230) [`40a1980`](https://github.com/kheopskit/kheopskit/commit/40a1980c84a80335e985d6cd1e9871c96aa6840f) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: disconnecting a wallet from the app while a reload is still restoring it shows the wallet `disconnected` without the accounts cached from the previous visit. Before, `kheopskit$` listed those cached accounts on the disconnected wallet until hydration ended. A reconnect that fails on its own still keeps them until then.
+
+- [#236](https://github.com/kheopskit/kheopskit/pull/236) [`7ce8df7`](https://github.com/kheopskit/kheopskit/commit/7ce8df7ad279f835578490a11a5095786ad2ac7d) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: on a connected Solana wallet, a `disconnect()` started from a `store.observable` subscriber while another `disconnect()` forgets the wallet now waits for that disconnect instead of calling the wallet's `standard:disconnect` a second time.
+
+- [#241](https://github.com/kheopskit/kheopskit/pull/241) [`756f5af`](https://github.com/kheopskit/kheopskit/commit/756f5af8ffa072d23bf51a0e6cdc65e47a0010f3) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: a `disconnect()` called on an injected wallet from the wallets emission that shows it connected, right after a connect or a refused disconnect, now leaves the wallet forgotten, so the next page load no longer reconnects it.
+
+- [#243](https://github.com/kheopskit/kheopskit/pull/243) [`7dc06c2`](https://github.com/kheopskit/kheopskit/commit/7dc06c25d5f98bd0edd22d1d04a16ec89ccc4069) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: forgetting a wallet that is not remembered, or remembering one that already is, no longer notifies `store.observable` subscribers. A subscriber that calls `disconnect()` whenever a wallet is not remembered no longer recurses until `RangeError: Maximum call stack size exceeded`.
+
+- [#225](https://github.com/kheopskit/kheopskit/pull/225) [`ef1e2f7`](https://github.com/kheopskit/kheopskit/commit/ef1e2f7cf27606121f067439fc6a389136837632) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: a remembered wallet whose automatic reconnect fails (`CONNECT_FAILED`, for example Talisman rejecting `enable()` after "Disconnect All") shows `disconnected` with its `error`. It gets no further automatic attempts during the current `kheopskit$` run, so changes to other wallets no longer make it flicker back to `connecting`. The wallet stays remembered and can reconnect automatically when a new run starts. A wallet that is not injected yet is still reconnected once it appears.
+
+- [#223](https://github.com/kheopskit/kheopskit/pull/223) [`9b1233b`](https://github.com/kheopskit/kheopskit/commit/9b1233b9f57d016fb8311f398833f8e6940bf91e) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: a Solana wallet's accounts show in the same `kheopskit$` emission that shows it connected, even when the wallet lists its accounts only after `standard:connect` resolves, instead of one emission later. When `standard:connect` answers accounts the wallet doesn't list yet, the connect now waits until the wallet lists them, for at most 2 seconds.
+
+- [#227](https://github.com/kheopskit/kheopskit/pull/227) [`4598714`](https://github.com/kheopskit/kheopskit/commit/4598714e2c4a8c9a39f159750bf209669680181e) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: disconnecting a Solana wallet from the app shows it `disconnected` in the next `kheopskit$` emission, instead of first emitting it `connected` with no accounts. The wallet shows `disconnected` while its `standard:disconnect` call runs, and shows `connected` again if that call fails. A `connect()` made during the disconnect still waits for it to finish.
+
+- [#244](https://github.com/kheopskit/kheopskit/pull/244) [`5b929a2`](https://github.com/kheopskit/kheopskit/commit/5b929a2eff0013ae5ded9d745bb90f8d72c91a1f) Thanks [@0xKheops](https://github.com/0xKheops)! - Fixed: disconnecting WalletConnect while a reload is still restoring the wallet shows it `disconnected` without the accounts cached from the previous visit. Before, once AppKit had restored the session, a disconnect during hydration kept WalletConnect `connecting` with those cached accounts until `hydrationTimeout`.
+
 ## 6.0.4
 
 ### Patch Changes
