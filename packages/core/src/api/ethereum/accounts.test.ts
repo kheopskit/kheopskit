@@ -261,6 +261,30 @@ describe("Ethereum chain ID tracking", () => {
 			},
 		);
 
+		it("keeps listening for disconnect between approval and the live subscription", async () => {
+			const provider = createMockProvider();
+			provider.request.mockImplementation(async ({ method }) =>
+				method === "eth_chainId" ? "0x1" : [MOCK_ADDRESS],
+			);
+			const wallet = createMockInjectedWallet(provider);
+			if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+			const { requestAccountsOnChain, getEthereumAccounts$ } =
+				await importAccounts();
+			await requestAccountsOnChain(wallet.provider);
+			provider._emit("disconnect");
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(of([wallet])).subscribe((accounts) =>
+				frames.push(accounts),
+			);
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toEqual([[]]);
+			} finally {
+				sub.unsubscribe();
+			}
+			expect(provider._listenerCount("disconnect")).toBe(0);
+		});
+
 		it("keeps returning accounts across a resubscription while the chain is pending", async () => {
 			const provider = createMockProvider();
 			let answerChain!: (chain: string) => void;

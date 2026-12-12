@@ -143,13 +143,11 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 				reported.chainId = chainId;
 			}
 		}
-		if (recovery) {
-			const expiry = setTimeout(release, 0);
-			reported.release = () => {
-				clearTimeout(expiry);
-				release();
-			};
-		}
+		const expiry = setTimeout(release, 0);
+		reported.release = () => {
+			clearTimeout(expiry);
+			release();
+		};
 		lastReported.set(provider, reported);
 	} finally {
 		if (!reported.release) release();
