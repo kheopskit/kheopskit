@@ -8,7 +8,7 @@ export const createDeferredConnects = () => {
 		walletId: WalletId,
 		signal: AbortSignal | undefined,
 		wait: (signal: AbortSignal) => Promise<T>,
-		connect: (value: T) => Promise<void>,
+		connect: (value: T, signal: AbortSignal) => Promise<void>,
 	): Promise<void> => {
 		if (signal?.aborted) throw abortedError(walletId, "connect");
 		const controller = new AbortController();
@@ -18,7 +18,7 @@ export const createDeferredConnects = () => {
 		try {
 			const value = await wait(controller.signal);
 			if (controller.signal.aborted) throw abortedError(walletId, "connect");
-			return connect(value);
+			return await connect(value, controller.signal);
 		} finally {
 			waiting.delete(controller);
 			signal?.removeEventListener("abort", abort);

@@ -1,4 +1,5 @@
-import type { WalletId } from "../utils/WalletId";
+import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../utils/WalletId";
+import type { createDeferredConnects } from "./deferredConnects";
 import { KheopskitError } from "./errors";
 import type { Liveness, LivePipeline, PipelineEnd } from "./livePipeline";
 import type { ConnectOptions, KheopskitState } from "./types";
@@ -35,9 +36,12 @@ const whenLiveAfterTheCallersTask = async (
 	return pipeline.whenLive(signal);
 };
 
+type DeferredConnects = ReturnType<typeof createDeferredConnects>;
+
 export const walletActions = (
 	pipeline: LivePipeline<KheopskitState>,
 	walletId: WalletId,
+	pendingConnects: DeferredConnects,
 ): WalletActions => {
 	const liveWallet = async (
 		operation: "connect" | "disconnect",
@@ -51,22 +55,41 @@ export const walletActions = (
 		if (!wallet) throw new Error(`[kheopskit] no wallet ${walletId}`);
 		return wallet;
 	};
+	const isInjected = walletId !== WALLET_CONNECT_WALLET_ID;
 	return {
-		connect: async (options) =>
-			(await liveWallet("connect", options?.signal)).connect(options),
-		disconnect: async () => (await liveWallet("disconnect")).disconnect(),
+		connect: (options) =>
+			isInjected
+				? pendingConnects.defer(
+						walletId,
+						options?.signal,
+						(signal) => liveWallet("connect", signal),
+						(wallet, signal) => wallet.connect({ ...options, signal }),
+					)
+				: liveWallet("connect", options?.signal).then((wallet) =>
+						wallet.connect(options),
+					),
+		disconnect: async () => {
+			if (isInjected) pendingConnects.cancel(walletId);
+			return (await liveWallet("disconnect")).disconnect();
+		},
 	};
 };
 
 type Wallet = KheopskitState["wallets"][number];
 
-export const createPresenter = (pipeline: LivePipeline<KheopskitState>) => {
+export const createPresenter = (
+	pipeline: LivePipeline<KheopskitState>,
+	pendingConnects: DeferredConnects,
+) => {
 	const presentedStates = new WeakMap<KheopskitState, KheopskitState>();
 	const presentedWallets = new WeakMap<Wallet, Wallet>();
 	const presentWallet = (wallet: Wallet): Wallet => {
 		let live = presentedWallets.get(wallet);
 		if (!live) {
-			live = { ...wallet, ...walletActions(pipeline, wallet.id) };
+			live = {
+				...wallet,
+				...walletActions(pipeline, wallet.id, pendingConnects),
+			};
 			presentedWallets.set(wallet, live);
 		}
 		return live;

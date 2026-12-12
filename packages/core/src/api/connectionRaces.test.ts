@@ -86,6 +86,8 @@ afterEach(() => {
 	latest = undefined;
 	vi.useRealTimers();
 	vi.restoreAllMocks();
+	phantom.features["standard:connect"].connect.mockReset();
+	phantom.features["standard:disconnect"].disconnect.mockReset();
 });
 
 const run = async (walletId: string, platform: "solana" | "polkadot") => {
@@ -132,6 +134,34 @@ describe("WalletConnection.tla findings replayed on kheopskitRun$", () => {
 		expect(wallet()?.status).toBe("disconnected");
 	});
 
+	it("cancels a waiting connect when the placeholder disconnects a previously discovered extension", async () => {
+		store.rememberWallet("solana:Phantom" as WalletId);
+		store.setCachedState([cachedWalletOf("solana:Phantom", "Phantom")], []);
+		registry.wallets = [phantom];
+		const wallet = await run("solana:Phantom", "solana");
+		await vi.advanceTimersByTimeAsync(20);
+		registry.wallets = [];
+		emitEvent("unregister");
+		await vi.advanceTimersByTimeAsync(20);
+		expect(wallet()).toMatchObject({ isPlaceholder: true });
+
+		const connecting = wallet()
+			?.connect()
+			.catch((e: unknown) => e);
+		const disconnecting = wallet()?.disconnect();
+		registry.wallets = [phantom];
+		emitEvent("register");
+		await vi.advanceTimersByTimeAsync(20);
+		await disconnecting;
+
+		expect(await connecting).toMatchObject({ code: "ABORTED" });
+		expect(wallet()?.status).toBe("disconnected");
+		expect(await remembered()).toEqual([]);
+		expect(phantom.features["standard:connect"].connect).toHaveBeenCalledTimes(
+			1,
+		);
+	});
+
 	it("B: a placeholder disconnect() cancels the placeholder connect() made before it", async () => {
 		const { createFakePolkadotExtension } = await import("../testing");
 		vi.spyOn(document, "readyState", "get").mockReturnValue("complete");
@@ -164,6 +194,69 @@ describe("WalletConnection.tla findings replayed on kheopskitRun$", () => {
 });
 
 describe("WalletConnection.tla replayed on a createKheopskit instance", () => {
+	const start = async (present: boolean, remembered = present) => {
+		const id = "solana:Phantom";
+		store.setCachedState(
+			[{ ...cachedWalletOf(id, "Phantom"), isConnected: remembered }],
+			[],
+		);
+		if (remembered) store.rememberWallet(id as WalletId);
+		if (present) registry.wallets = [phantom];
+		const { createKheopskit } = await import("../index");
+		const { solana } = await import("./solana/plugin");
+		subscription = createKheopskit(
+			{ platforms: [solana()], hydrationGracePeriod: 3000 },
+			{ store },
+		).kheopskit$.subscribe((state) => {
+			latest = state as KheopskitState;
+		});
+		await vi.advanceTimersByTimeAsync(20);
+		return () => latest?.wallets.find((w) => w.id === id);
+	};
+
+	it("B: disconnect before same-task registration prevents a waiting connect from asking the extension", async () => {
+		const wallet = await start(false);
+		expect(wallet()?.isPlaceholder).toBe(true);
+		const connecting = expect(wallet()?.connect()).rejects.toMatchObject({
+			code: "ABORTED",
+		});
+		await vi.advanceTimersByTimeAsync(20);
+		const disconnecting = wallet()?.disconnect();
+		registry.wallets = [phantom];
+		emitEvent("register");
+		await vi.advanceTimersByTimeAsync(20);
+		await Promise.all([connecting, disconnecting]);
+		expect(phantom.features["standard:connect"].connect).not.toHaveBeenCalled();
+		expect(wallet()?.status).toBe("disconnected");
+		expect(await remembered()).toEqual([]);
+	});
+
+	it("C: disconnect as the first disconnect settles stops a queued connect before it asks the extension", async () => {
+		const wallet = await start(true);
+		expect(wallet()?.status).toBe("connected");
+		let release!: () => void;
+		phantom.features["standard:disconnect"].disconnect.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		const first = wallet()?.disconnect();
+		const queued = expect(wallet()?.connect()).rejects.toMatchObject({
+			code: "ABORTED",
+		});
+		await vi.advanceTimersByTimeAsync(20);
+		release();
+		const last = wallet()?.disconnect();
+		await vi.advanceTimersByTimeAsync(20);
+		await Promise.all([first, queued, last]);
+		expect(phantom.features["standard:connect"].connect).toHaveBeenCalledTimes(
+			1,
+		);
+		expect(wallet()?.status).toBe("disconnected");
+		expect(await remembered()).toEqual([]);
+	});
+
 	it("D: a placeholder disconnect() sticks when the extension registers while the call is on its way", async () => {
 		const connect = phantom.features["standard:connect"].connect;
 		const outcomes: { status?: string; remembered: string[] }[] = [];
@@ -175,19 +268,7 @@ describe("WalletConnection.tla replayed on a createKheopskit instance", () => {
 			registry.listeners = new Map();
 			const { createKheopskitStore } = await import("./store");
 			store = createKheopskitStore({ storage: createMemoryStorage() });
-			store.rememberWallet("solana:Phantom" as WalletId);
-			store.setCachedState([cachedWalletOf("solana:Phantom", "Phantom")], []);
-			const { createKheopskit } = await import("../index");
-			const { solana } = await import("./solana/plugin");
-			subscription = createKheopskit(
-				{ platforms: [solana()], hydrationGracePeriod: 3000 },
-				{ store },
-			).kheopskit$.subscribe((state) => {
-				latest = state as KheopskitState;
-			});
-			const wallet = () =>
-				latest?.wallets.find((w) => w.id === "solana:Phantom");
-			await vi.advanceTimersByTimeAsync(20);
+			const wallet = await start(false, true);
 			expect(wallet()).toMatchObject({ isPlaceholder: true });
 
 			let grant = () => {};

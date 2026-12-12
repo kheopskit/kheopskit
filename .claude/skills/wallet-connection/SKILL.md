@@ -18,10 +18,10 @@ description: TLA+ model of one injected wallet's connect, disconnect and auto-re
 
 ## Does a change touch the model?
 
-Last confirmed in sync with the code at commit **`f55d5b9`**. List what changed since:
+The model includes the disconnect fixes following **`a0342bd`** on main. List changes from that baseline, including the fixes themselves:
 
 ```bash
-git log --oneline f55d5b9..HEAD -- packages/core/src/api/injectedWallets.ts packages/core/src/api/deferredConnects.ts packages/core/src/api/wallets.ts packages/core/src/api/reconnectPolicy.ts packages/core/src/api/store.ts packages/core/src/api/kheopskit.ts packages/core/src/api/liveActions.ts packages/core/src/utils/createStore.ts packages/core/src/utils/createHydrationBuffer.ts
+git log --oneline a0342bd..HEAD -- packages/core/src/api/injectedWallets.ts packages/core/src/api/deferredConnects.ts packages/core/src/api/wallets.ts packages/core/src/api/reconnectPolicy.ts packages/core/src/api/store.ts packages/core/src/api/kheopskit.ts packages/core/src/api/liveActions.ts packages/core/src/api/instance.ts packages/core/src/utils/createStore.ts packages/core/src/utils/createHydrationBuffer.ts
 ```
 
 A change touches the model when it alters a function in this map. The model's `status` is the engine's `Connection` for the wallet: `"none"` is no map entry (`!current`), `"failed"` is a `disconnected` entry with an error, and the other values keep their code names.
@@ -88,7 +88,7 @@ A and D restore the same mistake in isolation by making placeholder disconnects 
 ## Scope and assumptions
 
 - One cached injected wallet, initially remembered or forgotten. The model tracks one id and one extension at a time. WalletConnect is out of scope.
-- The app calls the last published wallet. An instance looks it up a few microtasks after the call. The model allows dispatch on either side of publication without counting those microtasks. It tracks the published wallet kind only. Status is the engine's current status.
+- The app calls the last published wallet. An instance cancels earlier injected connects for that id synchronously at disconnect entry, then looks up the wallet a few microtasks later. The model allows dispatch on either side of publication without counting those microtasks. It tracks the published wallet kind only. Status is the engine's current status.
 - Store subscribers can call back into the run directly. Instance wrappers cannot re-enter during a store write. Replay paths involving `ObserverConnects` or `ObserverDisconnects` through an instance before reporting them as user-facing. Direct subscribers to the internal engine stream are outside the model, so `publishConnected` and its guarded remember are one step up to a store write.
 - Every platform disconnect can stay pending and can be refused. Only Solana has a platform disconnect today; Polkadot and Ethereum finish it one continuation later. A violation that needs a refused disconnect, or an extension answer or registry change while the disconnect is pending, applies to Solana only. Calls made in the same task land in the pending window on every platform: finding C replays on Polkadot too.
 - A run ends, hydration ends or the registry changes only after pending continuations and publication. Run start and hydration end include their publication.
@@ -106,6 +106,6 @@ When you review or make a change to covered code:
 1. Mirror it in the operator the map names, keeping one JavaScript synchronous run per step.
 2. Run `check.sh`. Once it passes, run `mutants.mjs`; it means nothing while the check already fails. Update a mutant whose text no longer matches the spec, so each one still mirrors its line of code.
 3. Replay any new violation before reporting it.
-4. Move the sync commit above to the new `HEAD` only after you have read every covered function changed since the old one and confirmed that the model describes it.
+4. Update the main baseline above and name the changes included after it only after you have read every covered function changed since the old one and confirmed that the model describes it.
 
 For drift found later, after changes that skipped this check, use `/maintain-formal-verification-skill`.

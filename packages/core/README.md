@@ -252,9 +252,9 @@ is not cached, so a placeholder Solana account has none.
 A placeholder wallet is never connected. Its `connect()` waits for kheopskit to
 discover the live wallet with the same id and connects that one. It rejects
 with `WALLET_PENDING` if hydration ends first, and with `ABORTED` if its
-`signal` fires or the last subscriber unsubscribes while it waits. Its
-`disconnect()` forgets the wallet and cancels any earlier injected wallet
-`connect()` still waiting for discovery. If the extension has already been
+`signal` fires, the last subscriber unsubscribes, or a later `disconnect()`
+cancels the injected wallet's waiting `connect()`. The disconnect forgets
+the wallet. If the extension has already been
 discovered, kheopskit disconnects it even if it briefly left the registry or
 the app still sees the placeholder. A cached wallet that kheopskit has already
 discovered is no longer a placeholder. It carries its live `connect()` and
