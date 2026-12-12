@@ -106,7 +106,7 @@ describe("createKheopskit shared instance", () => {
 
 	beforeEach(() => {
 		vi.useFakeTimers();
-		fake = createFakePolkadotExtension({ name: "talisman" });
+		fake = createFakePolkadotExtension({ name: "talisman", accounts: [alice] });
 		storage = createMemoryStorage();
 		store = createKheopskitStore({ storage });
 		store.rememberWallet(fake.walletId);
@@ -160,7 +160,6 @@ describe("createKheopskit shared instance", () => {
 	});
 
 	it("waitForAccount resolves the live account of the run the provider holds", async () => {
-		fake.setAccounts([alice]);
 		const { KheopskitProvider, waitForAccount } = createInstance();
 		render(<KheopskitProvider />);
 
@@ -193,15 +192,15 @@ describe("createKheopskit shared instance", () => {
 		);
 		const subscription = kheopskit$.subscribe(() => {});
 		await act(() => vi.advanceTimersByTimeAsync(5000));
-		const bothSubscribed = await writesAfterSetting([alice]);
+		const bothSubscribed = await writesAfterSetting([]);
 
 		unmount();
 		await Promise.resolve();
-		const plainSubscribed = await writesAfterSetting([]);
+		const plainSubscribed = await writesAfterSetting([alice]);
 
 		subscription.unsubscribe();
 		store.destroy();
-		const noSubscriber = await writesAfterSetting([alice]);
+		const noSubscriber = await writesAfterSetting([]);
 
 		expect({
 			bothSubscribed,
