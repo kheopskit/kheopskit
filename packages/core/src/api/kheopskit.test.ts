@@ -1216,6 +1216,22 @@ describe("kheopskitRun$ hydration end", () => {
 		});
 	});
 
+	it("clears the current session after a rapid WalletConnect reconnect", async () => {
+		const { config, store, walletConnectId, connector$, connectorReading } =
+			restoredSession();
+		connector$.next(connectorReading(true));
+		const states = subscribe(config, store);
+		await vi.advanceTimersByTimeAsync(100);
+		connector$.next(connectorReading(false));
+		connector$.next(connectorReading(true));
+		await vi.advanceTimersByTimeAsync(0);
+		await walletIn(states, walletConnectId)?.disconnect();
+		expect(store.getCachedState()).toMatchObject({
+			wallets: [{ isConnected: false }],
+			accounts: [],
+		});
+	});
+
 	it("a rejected WalletConnect disconnect preserves the saved session", async () => {
 		const { config, store, walletConnectId, connector$, connectorReading } =
 			restoredSession(async () => {

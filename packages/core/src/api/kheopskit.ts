@@ -187,10 +187,10 @@ export const kheopskitRun$ = <
 			}
 			if (isWalletConnectWallet(wallet)) {
 				if (!wallet.isConnected) return wallet;
-				const session = walletConnectSession;
 				const connector = {
 					...wallet,
 					disconnect: async () => {
+						const session = walletConnectSession;
 						await wallet.disconnect();
 						if (session !== walletConnectSession) return;
 						disconnectedSession = session;

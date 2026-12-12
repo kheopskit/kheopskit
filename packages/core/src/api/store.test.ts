@@ -273,6 +273,24 @@ describe("createKheopskitStore", () => {
 			expect(kstore.forgetWallet).toBeDefined();
 		});
 
+		it("preserves a failed forget when compact cookies expand on read", () => {
+			const store = createKheopskitStore({ ssrCookies: "" });
+			const sub = store.observable.subscribe();
+			store.rememberWallet("polkadot:talisman");
+			const write = vi
+				.spyOn(document, "cookie", "set")
+				.mockImplementationOnce(() => {
+					throw new DOMException("full", "QuotaExceededError");
+				});
+			store.forgetWallet("polkadot:talisman");
+			write.mockRestore();
+			store.setCachedState([], []);
+			expect(
+				JSON.parse(parseCookie(document.cookie, STORAGE_KEY) ?? "{}").r,
+			).toEqual([]);
+			sub.unsubscribe();
+		});
+
 		it("rememberWallet works with cookie storage", () => {
 			const kstore = createKheopskitStore({ ssrCookies: "" }); // Empty cookies, uses cookie storage
 			kstore.rememberWallet("polkadot:polkadot-js" as WalletId);

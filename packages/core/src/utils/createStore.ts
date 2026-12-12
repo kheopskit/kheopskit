@@ -50,10 +50,16 @@ export const createStore = <T>(
 	const persist = (value: string) => {
 		try {
 			storage.setItem(key, value);
-			persisted = value;
-			pending = undefined;
 		} catch {
 			pending = value;
+			return;
+		}
+		pending = undefined;
+		persisted = value;
+		if (syncsAcrossTabs) {
+			try {
+				persisted = storage.getItem(key);
+			} catch {}
 		}
 	};
 
