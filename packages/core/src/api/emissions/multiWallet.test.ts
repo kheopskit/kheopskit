@@ -34,7 +34,6 @@ const SHOWN = {
 	connecting: { wallet: "connecting", accounts: "none" },
 	connected: { wallet: "connected", accounts: "live" },
 	"connected without accounts": { wallet: "connected", accounts: "none" },
-	"connected, accounts cached": { wallet: "connected", accounts: "cached" },
 	reconnecting: { wallet: "connecting", accounts: "cached" },
 	"cached, not found yet": {
 		wallet: "connecting (cached)",
@@ -410,11 +409,11 @@ describe("kheopskit$ emissions for a user with Talisman, SubWallet, MetaMask and
 					{ "MetaMask/ethereum": "connected" },
 					{ "Phantom/ethereum": "connected" },
 					{ "SubWallet/ethereum": "connected" },
-					{ "Talisman/ethereum": "connected, accounts cached" },
+					{ "Talisman/ethereum": "connected without accounts" },
 				]),
 				frame(HYDRATING, "connected", {
 					...failed,
-					"Talisman/ethereum": "connected, accounts cached",
+					"Talisman/ethereum": "connected without accounts",
 					"Talisman/solana": "reconnecting",
 				}),
 				frame(SETTLED, "connected", {
