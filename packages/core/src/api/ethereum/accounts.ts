@@ -93,6 +93,8 @@ export const requestAccountsOnChain = async (
 	lastReported.get(provider)?.release?.();
 	const reported: ReportedAccounts = { addresses: [], chainId: undefined };
 	let accountsChanged = false;
+	let reconnected = false;
+	let wakeOnConnect: (() => void) | undefined;
 	let chainEvents = 0;
 	const handleAccountsChanged = (addresses: string[]) => {
 		accountsChanged = true;
@@ -107,11 +109,14 @@ export const requestAccountsOnChain = async (
 		chainEvents++;
 	};
 	const handleConnect = (info: { chainId?: unknown }) => {
+		reconnected = true;
+		wakeOnConnect?.();
 		if (!reported.recovery) return;
 		reported.recovery.needsAccounts = !reported.addresses.length;
 		handleChainChanged(info?.chainId);
 	};
 	const handleDisconnect = () => {
+		reconnected = false;
 		accountsChanged = false;
 		reported.addresses = [];
 		reported.chainId = undefined;
@@ -130,15 +135,27 @@ export const requestAccountsOnChain = async (
 	provider.on("disconnect", handleDisconnect);
 	provider.on("connect", handleConnect);
 	try {
-		const approved = await provider.request({
-			method: automatic ? "eth_accounts" : "eth_requestAccounts",
-		});
+		let approved: string[];
+		if (automatic) {
+			const connected = new Promise<void>((resolve) => {
+				wakeOnConnect = resolve;
+			});
+			const initial = provider.request({ method: "eth_accounts" });
+			const answer = await Promise.race([initial, connected]);
+			wakeOnConnect = undefined;
+			if (accountsChanged) approved = reported.addresses;
+			else if (reconnected)
+				approved = await provider.request({ method: "eth_accounts" });
+			else approved = answer ?? (await initial);
+		} else {
+			approved = await provider.request({ method: "eth_requestAccounts" });
+		}
 		if (automatic && !(accountsChanged ? reported.addresses : approved).length)
 			throw new AccessRevoked();
 		if (
 			!accountsChanged &&
 			approved.length &&
-			!(automatic && reported.recovery)
+			!(automatic && reported.recovery && !reconnected)
 		)
 			handleAccountsChanged(approved);
 		const read = chainEvents;

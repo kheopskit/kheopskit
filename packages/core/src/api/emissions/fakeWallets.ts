@@ -423,7 +423,7 @@ export const installEthereumWallet = (
 type ChangeTiming = "before resolving" | "after resolving" | "never";
 
 export type SolanaBehavior = {
-	silentRevocation?: "empty" | "prompt" | { message: string };
+	silentRevocation?: "empty" | "prompt" | { code?: number; message: string };
 	delivery: Delivery;
 	/** The message `standard:connect` rejects with when the user refuses its prompt. */
 	refusal: string;
@@ -498,7 +498,7 @@ export const installSolanaWallet = (
 						if (silent && revoked !== "prompt")
 							return deliver(() => {
 								if (typeof revoked === "object")
-									throw new Error(revoked.message);
+									throw Object.assign(new Error(revoked.message), revoked);
 								return { accounts: [] };
 							});
 						if ((await prompts.ask()) === "refuse")

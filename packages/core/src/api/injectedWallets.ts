@@ -240,7 +240,10 @@ export const createInjectedWallets$ = <
 							automatic &&
 							(revoked || connectError.code === "USER_REJECTED")
 						) {
-							const retrySilent = connecting.silent && revoked;
+							const retrySilent =
+								connecting.silent &&
+								revoked &&
+								connectError.code !== "USER_REJECTED";
 							setConnection(
 								walletId,
 								!retrySilent && manuallyJoined()

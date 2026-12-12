@@ -2,6 +2,7 @@ import { filter, firstValueFrom, of, take, toArray } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
+import { AccessRevoked } from "../reconnect";
 import type { AppKitInstance } from "../types";
 import type { EthereumAccount, EthereumInjectedWallet } from "./types";
 
@@ -635,6 +636,82 @@ describe("Ethereum chain ID tracking", () => {
 
 			expect(accounts).toHaveLength(1);
 			expect(accounts[0]?.chainId).toBeUndefined();
+		});
+	});
+
+	describe("automatic account check", () => {
+		const checkWith = async (
+			events: string[],
+			first: string[] | undefined,
+			next: string[],
+		) => {
+			const provider = createMockProvider();
+			const wallet = createMockInjectedWallet(provider);
+			if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+			let answer!: (addresses: string[]) => void;
+			provider.request
+				.mockImplementationOnce(
+					() =>
+						new Promise<string[]>((resolve) => {
+							answer = resolve;
+						}),
+				)
+				.mockImplementation(async ({ method }) =>
+					method === "eth_chainId" ? "0x1" : next,
+				);
+			const accounts = await importAccounts();
+			const checking = accounts.requestAccountsOnChain(wallet.provider, true);
+			for (const event of events) provider._emit(event, { chainId: "0x1" });
+			if (first) answer(first);
+			return { provider, wallet, checking, ...accounts };
+		};
+
+		it.each([[["connect"]], [["disconnect", "connect"]]])(
+			"reads the accounts again when %j overtakes an empty answer",
+			async (events) => {
+				const restored = await checkWith(events, [], [MOCK_ADDRESS]);
+				await expect(restored.checking).resolves.toBeUndefined();
+				const revoked = await checkWith(events, [], []);
+				await expect(revoked.checking).rejects.toBeInstanceOf(AccessRevoked);
+			},
+		);
+
+		it("does not wait for an interrupted read or publish a stale grant after reconnect", async () => {
+			const pending = await checkWith(["disconnect", "connect"], undefined, [
+				MOCK_ADDRESS,
+			]);
+			await expect(pending.checking).resolves.toBeUndefined();
+			const stale = await checkWith(["connect"], [MOCK_ADDRESS], []);
+			await expect(stale.checking).rejects.toBeInstanceOf(AccessRevoked);
+		});
+
+		it("forgets on an empty answer without reading again once the provider disconnected", async () => {
+			const { provider, checking } = await checkWith(
+				["connect", "disconnect"],
+				[],
+				[MOCK_ADDRESS],
+			);
+			await expect(checking).rejects.toBeInstanceOf(AccessRevoked);
+			expect(provider.request).toHaveBeenCalledTimes(1);
+		});
+
+		it("lists no account for an answer a disconnect overtook until the provider reconnects", async () => {
+			const { provider, wallet, checking, getEthereumAccounts$ } =
+				await checkWith(["disconnect"], [MOCK_ADDRESS], [MOCK_ADDRESS]);
+			await checking;
+			const frames: string[][] = [];
+			const sub = getEthereumAccounts$(of([wallet])).subscribe((accounts) =>
+				frames.push(accounts.map((account) => account.address)),
+			);
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toEqual([[]]);
+				provider._emit("connect", { chainId: "0x1" });
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames.at(-1)).toEqual([MOCK_ADDRESS]);
+			} finally {
+				sub.unsubscribe();
+			}
 		});
 	});
 

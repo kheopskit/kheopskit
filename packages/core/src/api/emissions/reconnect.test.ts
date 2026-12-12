@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMemoryStorage } from "../../testing";
 import { ethereum } from "../ethereum/plugin";
+import { polkadot } from "../polkadot/plugin";
 import { solana } from "../solana/plugin";
 import {
 	ETHEREUM_BASELINE,
 	installEthereumWallet,
+	installPolkadotWallet,
 	installSolanaWallet,
+	POLKADOT_BASELINE,
 	SOLANA_BASELINE,
 	uninstallAll,
 } from "./fakeWallets";
@@ -20,8 +23,10 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+const PLUGINS = { ethereum, polkadot, solana };
+
 const revokedPage = async (
-	platform: "ethereum" | "solana",
+	platform: keyof typeof PLUGINS,
 	revocation?: number | "prompt",
 ) => {
 	const storage = createMemoryStorage();
@@ -38,18 +43,31 @@ const revokedPage = async (
 								: "prompt",
 					},
 				)
-			: installSolanaWallet(
-					{ name: "Wallet" },
-					{
-						...SOLANA_BASELINE,
-						delivery: { latencyMs: 100 },
-						silentRevocation: revocation === "prompt" ? "prompt" : "empty",
-					},
-				);
-	const load = () =>
-		openPage(storage, {
-			platforms: [platform === "ethereum" ? ethereum() : solana()],
-		});
+			: platform === "polkadot"
+				? installPolkadotWallet(
+						{ name: "Wallet" },
+						{
+							...POLKADOT_BASELINE,
+							delivery: { latencyMs: 100 },
+							revoked: {
+								enableRejects: "No accounts are authorised to connect",
+							},
+						},
+					)
+				: installSolanaWallet(
+						{ name: "Wallet" },
+						{
+							...SOLANA_BASELINE,
+							delivery: { latencyMs: 100 },
+							silentRevocation:
+								typeof revocation === "number"
+									? { code: revocation, message: "Unauthorized" }
+									: revocation === "prompt"
+										? "prompt"
+										: "empty",
+						},
+					);
+	const load = () => openPage(storage, { platforms: [PLUGINS[platform]()] });
 	const first = load();
 	await first.framesDuring(() => first.wallet(wallet.label).connect());
 	first.close();
@@ -142,5 +160,20 @@ it.each([4001, 4100])(
 			code === 4001 ? "USER_REJECTED" : undefined,
 		);
 		expect(current().status).toBe(code === 4001 ? "disconnected" : "connected");
+	},
+);
+
+it.each([
+	["solana", "USER_REJECTED"],
+	["polkadot", "CONNECT_FAILED"],
+] as const)(
+	"a waiting Connect click gets the %s wallet's refusal without another prompt (%s)",
+	async (platform, code) => {
+		const { wallet, current } = await revokedPage(platform, 4001);
+		const click = expect(current().connect()).rejects.toMatchObject({ code });
+		await settle();
+		await click;
+		expect(wallet.promptsShown()).toBe(1);
+		expect(current().status).toBe("disconnected");
 	},
 );
