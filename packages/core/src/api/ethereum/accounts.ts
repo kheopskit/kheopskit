@@ -89,14 +89,23 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 	const handleChainChanged = (chainId: unknown) => {
 		chainChanges.push(normalizeEvmChainId(chainId));
 	};
+	let disconnected = false;
+	const handleDisconnect = () => {
+		disconnected = true;
+	};
 	provider.on("accountsChanged", handleAccountsChanged);
 	provider.on("chainChanged", handleChainChanged);
+	provider.on("disconnect", handleDisconnect);
 	try {
 		const addresses = await provider.request({
 			method: "eth_requestAccounts",
 		});
 		const chainChangesBeforeRead = chainChanges.length;
 		const chainId = await readChainId(provider);
+		if (disconnected) {
+			lastReported.set(provider, { addresses: [], chainId: undefined });
+			return;
+		}
 		lastReported.set(provider, {
 			addresses: accountChanges.at(-1) ?? addresses,
 			chainId:
@@ -107,6 +116,7 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 	} finally {
 		provider.removeListener("accountsChanged", handleAccountsChanged);
 		provider.removeListener("chainChanged", handleChainChanged);
+		provider.removeListener("disconnect", handleDisconnect);
 	}
 };
 
@@ -150,9 +160,11 @@ const getInjectedWalletAccounts$ = (
 			let awaitingAccounts = false;
 			let awaitingChain = false;
 			let pendingAddresses: string[] | undefined;
+			let readingChain = false;
 
 			const reportChain = (chainId: number | undefined) => {
 				awaitingChain = false;
+				readingChain = false;
 				chainId$.next(chainId);
 				if (pendingAddresses) {
 					const addresses = pendingAddresses;
@@ -169,6 +181,8 @@ const getInjectedWalletAccounts$ = (
 					return;
 				}
 				pendingAddresses = addresses;
+				if (readingChain) return;
+				readingChain = true;
 				const read = ++chainEvents;
 				void readChainId(wallet.provider).then((chainId) => {
 					if (read === chainEvents && !subscriber.closed) reportChain(chainId);
@@ -211,6 +225,7 @@ const getInjectedWalletAccounts$ = (
 				accountEvents++;
 				chainEvents++;
 				pendingAddresses = undefined;
+				readingChain = false;
 				awaitingAccounts = true;
 				awaitingChain = true;
 				addresses$.next([]);
