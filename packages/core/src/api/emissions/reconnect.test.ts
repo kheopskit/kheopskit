@@ -20,7 +20,10 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
-const revokedPage = async (platform: "ethereum" | "solana", error?: number) => {
+const revokedPage = async (
+	platform: "ethereum" | "solana",
+	revocation?: number | "prompt",
+) => {
 	const storage = createMemoryStorage();
 	const wallet =
 		platform === "ethereum"
@@ -29,14 +32,19 @@ const revokedPage = async (platform: "ethereum" | "solana", error?: number) => {
 					{
 						...ETHEREUM_BASELINE,
 						delivery: { latencyMs: 100 },
-						revoked: error
-							? { code: error, message: "Provider unavailable" }
-							: "prompt",
+						revoked:
+							typeof revocation === "number"
+								? { code: revocation, message: "Provider unavailable" }
+								: "prompt",
 					},
 				)
 			: installSolanaWallet(
 					{ name: "Wallet" },
-					{ ...SOLANA_BASELINE, delivery: { latencyMs: 100 } },
+					{
+						...SOLANA_BASELINE,
+						delivery: { latencyMs: 100 },
+						silentRevocation: revocation === "prompt" ? "prompt" : "empty",
+					},
 				);
 	const load = () =>
 		openPage(storage, {
@@ -47,6 +55,7 @@ const revokedPage = async (platform: "ethereum" | "solana", error?: number) => {
 	first.close();
 	wallet.disconnectAll();
 	await settle();
+	if (revocation === "prompt") wallet.answerPrompts("hold");
 	const page = load();
 	await vi.advanceTimersByTimeAsync(1);
 	const current = () => page.wallet(wallet.label);
@@ -101,5 +110,37 @@ it.each([4900, 4901, -32603])(
 		await settle();
 		expect(next.wallet(wallet.label).status).toBe("connected");
 		expect(wallet.promptsShown()).toBe(1);
+	},
+);
+
+it("a refused Solana prompt during restoration never opens a second prompt for a waiting click", async () => {
+	const { wallet, current } = await revokedPage("solana", "prompt");
+	expect(wallet.openPrompts()).toBe(1);
+	const click = expect(current().connect()).rejects.toMatchObject({
+		code: "USER_REJECTED",
+	});
+	wallet.releasePrompts("refuse");
+	await settle();
+	await click;
+	expect(wallet.promptsShown()).toBe(2);
+	expect(wallet.openPrompts()).toBe(0);
+	expect(current().error?.code).toBe("USER_REJECTED");
+	expect(current().status).toBe("disconnected");
+});
+
+it.each([4001, 4100])(
+	"a waiting Connect click retries lost access but respects Ethereum refusal (%s)",
+	async (code) => {
+		const { wallet, current } = await revokedPage("ethereum", code);
+		const click = current()
+			.connect()
+			.catch((error) => error.code);
+		wallet.connectAll();
+		await settle();
+		expect(await click).toBe(code === 4001 ? "USER_REJECTED" : undefined);
+		expect(current().error?.code).toBe(
+			code === 4001 ? "USER_REJECTED" : undefined,
+		);
+		expect(current().status).toBe(code === 4001 ? "disconnected" : "connected");
 	},
 );

@@ -301,6 +301,15 @@ export const kheopskitRun$ = <
 			isDiscovering$,
 			reconnectCandidates$(store),
 		]).pipe(
+			tap(([wallets, , , remembered]) => {
+				for (const wallet of wallets)
+					if (
+						wallet.error &&
+						wallet.id !== WALLET_CONNECT_WALLET_ID &&
+						!remembered.includes(wallet.id)
+					)
+						discardedAccounts.add(wallet.id);
+			}),
 			map(([wallets, { accounts, answered }, isDiscovering, remembered]) =>
 				cachedWallets.every((cached) => {
 					const wallet = wallets.find((w) => w.id === cached.id);

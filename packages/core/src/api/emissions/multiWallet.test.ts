@@ -47,7 +47,6 @@ type Flags = { isDiscovering?: true; isHydrating?: true };
 
 const DISCOVERING_HYDRATING: Flags = { isDiscovering: true, isHydrating: true };
 const DISCOVERING: Flags = { isDiscovering: true };
-
 const SETTLED: Flags = {};
 
 type Shows = Partial<Record<Label, Shown>>;

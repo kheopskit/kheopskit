@@ -65,6 +65,7 @@ export type InjectedWalletsAdapter<
 		automatic: boolean,
 	) => Promise<THandle>;
 	reconnect?: "silent" | "enable";
+	grantsNoAccount?: (handle: THandle) => boolean;
 	isAccessRevoked?: (error: unknown) => boolean;
 	/** `true` maps the platform's rejection to `USER_REJECTED`; absent means never. */
 	isUserRejection?: (error: unknown) => boolean;
@@ -98,6 +99,7 @@ type Connecting = {
 	promise: Promise<void>;
 	silent: boolean;
 	anchored: boolean;
+	manualAnchored: boolean;
 	waiting: number;
 	answered: boolean;
 	abort: () => void;
@@ -210,6 +212,17 @@ export const createInjectedWallets$ = <
 							adapter.releaseAbandonedHandle?.(handle, walletId);
 							return;
 						}
+						if (
+							automatic &&
+							!manuallyJoined() &&
+							adapter.grantsNoAccount?.(handle)
+						) {
+							adapter.releaseAbandonedHandle?.(handle, walletId);
+							setConnection(walletId, undefined);
+							forgetRevokedWallet(store, walletId);
+							reject(new AccessRevoked());
+							return;
+						}
 						publishConnected(walletId, handle, resolve);
 					},
 					(error) => {
@@ -220,16 +233,22 @@ export const createInjectedWallets$ = <
 							walletId,
 							adapter.isUserRejection ?? (() => false),
 						);
+						const revoked =
+							error instanceof AccessRevoked ||
+							!!adapter.isAccessRevoked?.(error);
 						if (
 							automatic &&
-							(error instanceof AccessRevoked ||
-								adapter.isAccessRevoked?.(error) ||
-								connectError.code === "USER_REJECTED")
+							(revoked || connectError.code === "USER_REJECTED")
 						) {
+							const retrySilent = connecting.silent && revoked;
+							setConnection(
+								walletId,
+								!retrySilent && manuallyJoined()
+									? { status: "disconnected", error: connectError }
+									: undefined,
+							);
 							forgetRevokedWallet(store, walletId);
-							if (!controller.signal.aborted)
-								setConnection(walletId, undefined);
-							reject(connecting.silent ? new AccessRevoked() : connectError);
+							reject(retrySilent ? new AccessRevoked() : connectError);
 							return;
 						}
 						setConnection(walletId, {
@@ -245,6 +264,7 @@ export const createInjectedWallets$ = <
 				promise,
 				silent: automatic && adapter.reconnect === "silent",
 				anchored: false,
+				manualAnchored: false,
 				waiting: 0,
 				answered: false,
 				abort: () => {
@@ -252,6 +272,8 @@ export const createInjectedWallets$ = <
 						controller.abort();
 				},
 			};
+			const manuallyJoined = () =>
+				connecting.manualAnchored || connecting.waiting > 0;
 			setConnection(walletId, connecting);
 			return join(connecting, walletId, signal);
 		};
@@ -311,6 +333,7 @@ export const createInjectedWallets$ = <
 						(retry) =>
 							retry ? connect(source, walletId, options) : Promise.resolve(),
 					);
+				if (!automatic && !options?.signal) current.manualAnchored = true;
 				return join(current, walletId, options?.signal);
 			}
 			return startConnect(source, walletId, options?.signal, automatic);

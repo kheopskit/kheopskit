@@ -207,9 +207,9 @@ try {
   before the extension is asked, so a disconnect still pending when the page
   unloads does not reconnect on the next load. If the extension refuses, the
   wallet is remembered again and stays connected. A `connect()` queued behind
-  a pending `disconnect()` rejects `ABORTED` as soon as its `signal` fires or
-  the last `kheopskit$` subscriber unsubscribes, even if the extension never
-  answers.
+  a pending `disconnect()` rejects `ABORTED` as soon as its `signal` fires,
+  the last `kheopskit$` subscriber unsubscribes, or a later `disconnect()`
+  cancels the queued injected wallet connection.
 - **Persistence is best-effort.** A storage write that throws
   (`QuotaExceededError`, a denied write) keeps the in-memory state while the
   store is observed (an unobserved store re-reads storage), and neither
@@ -674,8 +674,8 @@ custom plugin's wallet and account types type it as `isPlaceholder?: false`.
 
 | | v5 | v6 |
 |---|----|----|
-| `connect()` | throws `PendingWalletError` synchronously | waits for the live wallet with the same id and calls its `connect(options)`; rejects `WALLET_PENDING` if hydration ends without it, `ABORTED` if `signal` fires or the subscription ends first |
-| `disconnect()` | throws `PendingWalletError` synchronously | resolves at once |
+| `connect()` | throws `PendingWalletError` synchronously | waits for the live wallet with the same id and calls its `connect(options)`. Rejects `WALLET_PENDING` if hydration ends without it, `ABORTED` if `signal` fires, the subscription ends, or a later `disconnect()` cancels a waiting injected wallet connection |
+| `disconnect()` | throws `PendingWalletError` synchronously | calls the live wallet’s `disconnect()` when available, otherwise forgets the wallet. For injected wallets this also cancels waiting connections and reaches a discovered extension before it appears in the list |
 
 `PendingWalletError` is gone. On a bare `getHydratedSnapshot()` result, which
 has no live stream behind it, `connect()` rejects `WALLET_PENDING`.

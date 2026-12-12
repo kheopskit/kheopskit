@@ -285,7 +285,8 @@ PlatformGrants ==
                  ELSE PauseOnWrite(x, Remember(SettleJoins([x EXCEPT !.status = "connected", !.cur = 0], a)))
 
 \* An empty or refused restore forgets the wallet. Only silent checks allow
-\* a waiting user click to retry. A temporary failure stays remembered.
+\* a waiting user click to retry. A joined refusal surfaces the error while
+\* still forgetting the wallet. A temporary failure stays remembered.
 PlatformRefuses ==
     /\ Idle
     /\ \E a \in DOMAIN s.att, outcome \in {"failed", "denied", "silentDenied"} :
@@ -296,6 +297,8 @@ PlatformRefuses ==
                 retry == Enqueue(x, {[t |-> "wake", i |-> i, ok |-> FALSE] : i \in waiting})
                 z == IF outcome = "silentDenied" THEN retry ELSE y
             IN s' = CASE s.att[a].aborted -> x
+                      [] s.att[a].auto /\ outcome = "denied" /\ waiting # {} ->
+                           PauseOnWrite(x, Forget([y EXCEPT !.status = "failed", !.cur = a]))
                       [] s.att[a].auto /\ outcome # "failed" ->
                            PauseOnWrite(x, Forget([z EXCEPT !.status = "none", !.cur = 0]))
                       [] OTHER -> [y EXCEPT !.status = "failed", !.cur = a]

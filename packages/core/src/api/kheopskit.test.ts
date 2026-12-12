@@ -864,6 +864,101 @@ describe("kheopskitRun$ hydration end", () => {
 		vi.useRealTimers();
 	});
 
+	const pendingRestore = async () => {
+		const fake = heldTalisman();
+		const store = memoryStore();
+		cacheConnected(store, talisman, cachedTalismanAccounts);
+		const states = subscribe({}, store);
+		await vi.advanceTimersByTimeAsync(50);
+		const current = () => {
+			const wallet = walletIn(states, talisman);
+			if (!wallet) throw new Error("Talisman not found");
+			return wallet;
+		};
+		expect(current().status).toBe("connecting");
+		const remembered = async () =>
+			(await firstValueFrom(store.observable)).remembered;
+		return { fake, store, current, remembered, states };
+	};
+
+	it("a Connect click sharing the restore accepts an empty grant without another prompt", async () => {
+		const { fake, current, remembered } = await pendingRestore();
+		const click = current()
+			.connect()
+			.catch((error) => error.code);
+		fake.resolveEnable();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(await click).toBeUndefined();
+		expect(fake.enableCalls()).toHaveLength(1);
+		expect(current().status).toBe("connected");
+		expect(await remembered()).toEqual([talisman]);
+	});
+
+	it("an aborted Connect click leaves the empty restore automatic", async () => {
+		const { fake, current, remembered } = await pendingRestore();
+		const controller = new AbortController();
+		const click = current().connect({ signal: controller.signal });
+		controller.abort();
+		await expect(click).rejects.toMatchObject({ code: "ABORTED" });
+		fake.resolveEnable();
+		await vi.advanceTimersByTimeAsync(100);
+		expect(current().status).toBe("disconnected");
+		expect(current().error).toBeUndefined();
+		expect(await remembered()).toEqual([]);
+	});
+
+	it("a Connect click sharing the restore shows a refused prompt once", async () => {
+		const { fake, current, remembered, states } = await pendingRestore();
+		const click = expect(
+			current().connect({ signal: new AbortController().signal }),
+		).rejects.toMatchObject({ code: "USER_REJECTED" });
+		fake.rejectEnable();
+		await vi.advanceTimersByTimeAsync(100);
+		await click;
+		expect(fake.enableCalls()).toHaveLength(1);
+		expect(current().error?.code).toBe("USER_REJECTED");
+		expect(await remembered()).toEqual([]);
+		expect(
+			states.find((state) =>
+				state.wallets.some((w) => w.status === "disconnected"),
+			)?.accounts,
+		).toEqual([]);
+	});
+
+	it("recognizes a plain object reporting revoked access", async () => {
+		const { fake, current, remembered } = await pendingRestore();
+		fake.rejectEnable({
+			name: "Error",
+			message: "Site has not been authorised yet",
+		});
+		await vi.advanceTimersByTimeAsync(100);
+		expect(current().error).toBeUndefined();
+		expect(await remembered()).toEqual([]);
+	});
+
+	it("a Connect click when the store forgets a denial starts a new attempt", async () => {
+		const { fake, store, current, remembered } = await pendingRestore();
+		let retry: Promise<unknown> | undefined;
+		const observer = store.observable.subscribe(({ remembered }) => {
+			if (!remembered?.length && !retry)
+				retry = current()
+					.connect()
+					.catch((error) => error.code);
+		});
+		try {
+			fake.rejectEnable();
+			await vi.advanceTimersByTimeAsync(50);
+			fake.resolveEnable();
+			await vi.advanceTimersByTimeAsync(100);
+			expect(await retry).toBeUndefined();
+			expect(fake.enableCalls()).toHaveLength(2);
+			expect(current().status).toBe("connected");
+			expect(await remembered()).toEqual([talisman]);
+		} finally {
+			observer.unsubscribe();
+		}
+	});
+
 	it("hydration ends at the grace period when autoReconnect is false and a cached connected wallet exists", async () => {
 		const fake = heldTalisman();
 		const store = memoryStore();

@@ -357,7 +357,9 @@ the previous cache had it, until its reconnect starts.
 On reload, Ethereum reads `eth_accounts` and Solana requests
 `standard:connect({ silent: true })`. If the check finds no access and the
 user has clicked Connect in the meantime, that click can open the normal
-prompt. A later Disconnect cancels the waiting click.
+prompt. A later Disconnect cancels the waiting click. If the wallet has
+already shown a prompt and the user refuses it, the waiting click reports
+`USER_REJECTED` without opening another prompt.
 
 A wallet can still prompt if it ignores Solana's `silent` option. Polkadot
 extensions expose only `enable(appName)`, which can prompt again when the
