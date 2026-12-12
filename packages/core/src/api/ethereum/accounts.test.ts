@@ -197,7 +197,240 @@ describe("Ethereum chain ID tracking", () => {
 			expect(results[1]?.[0]?.chainId).toBe(42161);
 		});
 
-		it("clears chainId on disconnect event", async () => {
+		it.each([
+			"approval",
+			"both events",
+			"accounts only",
+			"connect only",
+			"no event",
+		])(
+			"uses only fresh information after an interrupted connection with %s",
+			async (recovery) => {
+				const provider = createMockProvider();
+				const wallet = createMockInjectedWallet(provider);
+				if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+				let answerChain!: (chain: string) => void;
+				provider.request
+					.mockImplementationOnce(async () => [MOCK_ADDRESS])
+					.mockImplementationOnce(
+						() =>
+							new Promise<string>((resolve) => {
+								answerChain = resolve;
+							}),
+					)
+					.mockImplementation(async ({ method }) => {
+						if (method === "eth_chainId") return "0x89";
+						return recovery === "no event" || recovery === "connect only"
+							? [MOCK_ADDRESS]
+							: [];
+					});
+				const { requestAccountsOnChain, getEthereumAccounts$ } =
+					await importAccounts();
+				const connecting = requestAccountsOnChain(wallet.provider);
+				if (recovery !== "approval") await Promise.resolve();
+				provider._emit("disconnect");
+				await Promise.resolve();
+				if (recovery === "both events") provider._emit("chainChanged", "0x89");
+				if (recovery === "both events" || recovery === "accounts only")
+					provider._emit("accountsChanged", [MOCK_ADDRESS]);
+				answerChain("0x1");
+				await connecting;
+				if (recovery === "connect only")
+					provider._emit("connect", { chainId: "0x89" });
+				const frames: EthereumAccount[][] = [];
+				const stream = getEthereumAccounts$(of([wallet]));
+				if (recovery === "no event") stream.subscribe().unsubscribe();
+				const sub = stream.subscribe((accounts) => frames.push(accounts));
+				try {
+					await new Promise((resolve) => setTimeout(resolve, 0));
+					const expected =
+						recovery === "no event"
+							? []
+							: [
+									{
+										address: MOCK_ADDRESS,
+										chainId: recovery === "approval" ? 1 : 137,
+									},
+								];
+					expect(frames.at(-1)).toMatchObject(expected);
+					expect(frames.flat()).toMatchObject(expected);
+				} finally {
+					sub.unsubscribe();
+				}
+				expect(provider._listenerCount("disconnect")).toBe(0);
+			},
+		);
+
+		it("keeps listening for disconnect between approval and the live subscription", async () => {
+			const provider = createMockProvider();
+			provider.request.mockImplementation(async ({ method }) =>
+				method === "eth_chainId" ? "0x1" : [MOCK_ADDRESS],
+			);
+			const wallet = createMockInjectedWallet(provider);
+			if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+			const { requestAccountsOnChain, getEthereumAccounts$ } =
+				await importAccounts();
+			await requestAccountsOnChain(wallet.provider);
+			provider._emit("disconnect");
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(of([wallet])).subscribe((accounts) =>
+				frames.push(accounts),
+			);
+			try {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toEqual([[]]);
+			} finally {
+				sub.unsubscribe();
+			}
+			expect(provider._listenerCount("disconnect")).toBe(0);
+		});
+
+		it("keeps returning accounts across a resubscription while the chain is pending", async () => {
+			const provider = createMockProvider();
+			let answerChain!: (chain: string) => void;
+			provider.request.mockImplementation(({ method }) =>
+				method === "eth_accounts"
+					? Promise.resolve([])
+					: new Promise<string>((resolve) => {
+							answerChain = resolve;
+						}),
+			);
+			const { getEthereumAccounts$ } = await importAccounts();
+			const stream = getEthereumAccounts$(
+				of([createMockInjectedWallet(provider)]),
+			);
+			const first = stream.subscribe();
+			provider._emit("disconnect");
+			provider._emit("accountsChanged", [MOCK_ADDRESS]);
+			first.unsubscribe();
+			const frames: EthereumAccount[][] = [];
+			const second = stream.subscribe((accounts) => frames.push(accounts));
+			try {
+				answerChain("0x89");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([
+					[],
+					[{ address: MOCK_ADDRESS, chainId: 137 }],
+				]);
+			} finally {
+				second.unsubscribe();
+			}
+		});
+
+		it("refreshes accounts when connect overtakes an empty initial read", async () => {
+			const provider = createMockProvider();
+			let answer!: (addresses: string[]) => void;
+			provider.request
+				.mockImplementationOnce(
+					() =>
+						new Promise<string[]>((resolve) => {
+							answer = resolve;
+						}),
+				)
+				.mockImplementation(async ({ method }) =>
+					method === "eth_chainId" ? "0x1" : [MOCK_ADDRESS],
+				);
+			const { getEthereumAccounts$ } = await importAccounts();
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(
+				of([createMockInjectedWallet(provider)]),
+			).subscribe((accounts) => frames.push(accounts));
+			try {
+				provider._emit("connect", { chainId: "0x89" });
+				answer([]);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames.at(-1)).toMatchObject([
+					{ address: MOCK_ADDRESS, chainId: 137 },
+				]);
+			} finally {
+				sub.unsubscribe();
+			}
+		});
+
+		it("drops late initial responses and waits for the regranted account's current chain", async () => {
+			const provider = createMockProvider();
+			let answerAccounts!: (value: string[]) => void;
+			const reads: ((chain: string) => void)[] = [];
+			provider.request.mockImplementation(({ method }) =>
+				method === "eth_accounts"
+					? new Promise((resolve) => {
+							answerAccounts = resolve;
+						})
+					: new Promise<string>((resolve) => {
+							reads.push(resolve);
+						}),
+			);
+			const { getEthereumAccounts$ } = await importAccounts();
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(
+				of([createMockInjectedWallet(provider)]),
+			).subscribe((a) => frames.push(a));
+			try {
+				provider._emit("disconnect");
+				answerAccounts([MOCK_ADDRESS]);
+				reads[0]?.("0x1");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toEqual([[]]);
+				for (const read of reads.splice(1)) read("0x1");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toEqual([[]]);
+				provider._emit("accountsChanged", [MOCK_ADDRESS]);
+				expect(frames).toEqual([[]]);
+				reads[1]?.("0x89");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([
+					[],
+					[{ address: MOCK_ADDRESS, chainId: 137 }],
+				]);
+			} finally {
+				sub.unsubscribe();
+			}
+		});
+
+		it("uses a newer chain event and ignores a regrant superseded by another disconnect", async () => {
+			const provider = createMockProvider();
+			const reads: ((chain: string) => void)[] = [];
+			provider.request.mockImplementation(({ method }) =>
+				method === "eth_accounts"
+					? Promise.resolve([MOCK_ADDRESS])
+					: new Promise<string>((resolve) => {
+							reads.push(resolve);
+						}),
+			);
+			const { getEthereumAccounts$ } = await importAccounts();
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(
+				of([createMockInjectedWallet(provider)]),
+			).subscribe((a) => frames.push(a));
+			try {
+				reads[0]?.("0x1");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				provider._emit("disconnect");
+				provider._emit("accountsChanged", [MOCK_ADDRESS]);
+				provider._emit("disconnect");
+				reads[1]?.("0x1");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([[{ chainId: 1 }], []]);
+				provider._emit("accountsChanged", [MOCK_ADDRESS]);
+				provider._emit("chainChanged", "0x89");
+				reads[2]?.("0x1");
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([
+					[{ chainId: 1 }],
+					[],
+					[{ chainId: 137 }],
+				]);
+				provider._emit("disconnect");
+				provider._emit("accountsChanged", [MOCK_ADDRESS]);
+				provider._emit("disconnect");
+				provider._emit("chainChanged", "0x1");
+				expect(frames.at(-1)).toEqual([]);
+			} finally {
+				sub.unsubscribe();
+			}
+		});
+
+		it("removes all accounts on disconnect without waiting for another provider event", async () => {
 			const provider = createMockProvider();
 			provider.request.mockImplementation(async ({ method }) => {
 				if (method === "eth_accounts") return [MOCK_ADDRESS];
@@ -218,7 +451,7 @@ describe("Ethereum chain ID tracking", () => {
 
 			const results = await resultsPromise;
 			expect(results[0]?.[0]?.chainId).toBe(1);
-			expect(results[1]?.[0]?.chainId).toBeUndefined();
+			expect(results[1]).toEqual([]);
 		});
 
 		it.each([
@@ -307,6 +540,43 @@ describe("Ethereum chain ID tracking", () => {
 			sub.unsubscribe();
 
 			expect(latest).toMatchObject([{ address: MOCK_ADDRESS, chainId: 137 }]);
+		});
+
+		it("restores accounts on connect alone and ignores a slower read after accountsChanged", async () => {
+			const provider = createMockProvider();
+			let answerAccounts!: (accounts: string[]) => void;
+			provider.request.mockImplementation(({ method }) =>
+				method === "eth_chainId"
+					? Promise.resolve("0x1")
+					: new Promise((resolve) => {
+							answerAccounts = resolve;
+						}),
+			);
+			const { getEthereumAccounts$ } = await importAccounts();
+			const frames: EthereumAccount[][] = [];
+			const sub = getEthereumAccounts$(
+				of([createMockInjectedWallet(provider)]),
+			).subscribe((a) => frames.push(a));
+			try {
+				provider._emit("disconnect");
+				provider._emit("connect", { chainId: "0x89" });
+				answerAccounts([MOCK_ADDRESS]);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([[], [{ chainId: 137 }]]);
+				provider._emit("disconnect");
+				provider._emit("connect", { chainId: "0x1" });
+				provider._emit("accountsChanged", []);
+				answerAccounts([MOCK_ADDRESS]);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames).toMatchObject([[], [{ chainId: 137 }], []]);
+				provider._emit("disconnect");
+				provider._emit("connect", {});
+				answerAccounts([MOCK_ADDRESS]);
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(frames.at(-1)).toMatchObject([{ chainId: 1 }]);
+			} finally {
+				sub.unsubscribe();
+			}
 		});
 
 		it("removes all listeners on teardown", async () => {

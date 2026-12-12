@@ -376,7 +376,7 @@ describe("kheopskit$ emissions of a reload after Talisman's Disconnect All", () 
 		expect(wallet.promptsShown()).toBe(1);
 	});
 
-	it("on Ethereum, Talisman answers no account without a prompt, and the wallet shows connected without accounts once hydration ends", async () => {
+	it("on Ethereum, Talisman's empty answer clears cached accounts immediately without a prompt", async () => {
 		const { wallet, loadPage, shows, alice } =
 			await reloadAfterDisconnectAll("ethereum");
 		const page = loadPage();
@@ -393,7 +393,7 @@ describe("kheopskit$ emissions of a reload after Talisman's Disconnect All", () 
 				isDiscovering: true,
 				isHydrating: true,
 				wallets: [shows("connected")],
-				accounts: [`${alice} (cached)`],
+				accounts: [],
 			},
 			{ isDiscovering: true, wallets: [shows("connected")], accounts: [] },
 			{ wallets: [shows("connected")], accounts: [] },

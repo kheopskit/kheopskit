@@ -64,7 +64,12 @@ const toCaipNetworkId = (value: unknown): string | undefined => {
 	return chainId === undefined ? undefined : `eip155:${chainId}`;
 };
 
-type ReportedAccounts = { addresses: string[]; chainId: number | undefined };
+type ReportedAccounts = {
+	addresses: string[];
+	chainId: number | undefined;
+	recovery?: { awaitingChain: boolean; needsAccounts: boolean };
+	release?: () => void;
+};
 
 const lastReported = new WeakMap<EIP1193Provider, ReportedAccounts>();
 
@@ -81,32 +86,71 @@ const readChainId = (provider: EIP1193Provider) =>
 	);
 
 export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
-	const accountChanges: string[][] = [];
-	const chainChanges: (number | undefined)[] = [];
+	lastReported.get(provider)?.release?.();
+	const reported: ReportedAccounts = { addresses: [], chainId: undefined };
+	let accountsChanged = false;
+	let chainEvents = 0;
 	const handleAccountsChanged = (addresses: string[]) => {
-		accountChanges.push(addresses);
+		accountsChanged = true;
+		reported.addresses = addresses;
+		if (reported.recovery) reported.recovery.needsAccounts = false;
 	};
-	const handleChainChanged = (chainId: unknown) => {
-		chainChanges.push(normalizeEvmChainId(chainId));
+	const handleChainChanged = (value: unknown) => {
+		const chainId = normalizeEvmChainId(value);
+		if (reported.recovery && chainId === undefined) return;
+		reported.chainId = chainId;
+		if (reported.recovery) reported.recovery.awaitingChain = false;
+		chainEvents++;
+	};
+	const handleConnect = (info: { chainId?: unknown }) => {
+		if (!reported.recovery) return;
+		reported.recovery.needsAccounts = !reported.addresses.length;
+		handleChainChanged(info?.chainId);
+	};
+	const handleDisconnect = () => {
+		accountsChanged = false;
+		reported.addresses = [];
+		reported.chainId = undefined;
+		reported.recovery = { awaitingChain: true, needsAccounts: false };
+		chainEvents++;
+	};
+	const release = () => {
+		provider.removeListener("accountsChanged", handleAccountsChanged);
+		provider.removeListener("chainChanged", handleChainChanged);
+		provider.removeListener("connect", handleConnect);
+		provider.removeListener("disconnect", handleDisconnect);
+		delete reported.release;
 	};
 	provider.on("accountsChanged", handleAccountsChanged);
 	provider.on("chainChanged", handleChainChanged);
+	provider.on("disconnect", handleDisconnect);
+	provider.on("connect", handleConnect);
 	try {
-		const addresses = await provider.request({
-			method: "eth_requestAccounts",
-		});
-		const chainChangesBeforeRead = chainChanges.length;
+		const approved = await provider.request({ method: "eth_requestAccounts" });
+		if (!accountsChanged && approved.length) handleAccountsChanged(approved);
+		const read = chainEvents;
+		const hadAccounts = reported.addresses.length > 0;
 		const chainId = await readChainId(provider);
-		lastReported.set(provider, {
-			addresses: accountChanges.at(-1) ?? addresses,
-			chainId:
-				chainChanges.length > chainChangesBeforeRead
-					? chainChanges.at(-1)
-					: chainId,
-		});
+		const recovery = reported.recovery;
+		if (read === chainEvents) {
+			if (!recovery) reported.chainId = chainId;
+			else if (
+				hadAccounts &&
+				reported.addresses.length &&
+				recovery.awaitingChain
+			) {
+				recovery.awaitingChain = false;
+				reported.chainId = chainId;
+			}
+		}
+		const expiry = setTimeout(release, 0);
+		reported.release = () => {
+			clearTimeout(expiry);
+			release();
+		};
+		lastReported.set(provider, reported);
 	} finally {
-		provider.removeListener("accountsChanged", handleAccountsChanged);
-		provider.removeListener("chainChanged", handleChainChanged);
+		if (!reported.release) release();
 	}
 };
 
@@ -147,24 +191,81 @@ const getInjectedWalletAccounts$ = (
 
 			let accountEvents = 0;
 			let chainEvents = 0;
+			let awaitingAccounts = !reported?.addresses.length;
+			let recovery = reported?.recovery;
+			let pendingAddresses: string[] | undefined;
+			let readingChain = false;
 
-			const handleAccountsChanged = (addrs: string[]) => {
+			const reportChain = (chainId: number | undefined) => {
+				if (recovery) recovery.awaitingChain = false;
+				readingChain = false;
+				chainId$.next(chainId);
+				if (pendingAddresses) {
+					const addresses = pendingAddresses;
+					pendingAddresses = undefined;
+					addresses$.next(addresses);
+				}
+			};
+
+			const reportAccounts = (addresses: string[]) => {
+				pendingAddresses = undefined;
+				awaitingAccounts = !addresses.length;
+				if (recovery) recovery.needsAccounts = false;
+				if (!addresses.length || !recovery?.awaitingChain) {
+					addresses$.next(addresses);
+					return;
+				}
+				pendingAddresses = addresses;
+				addresses$.next([]);
+				if (readingChain) return;
+				readingChain = true;
+				const read = ++chainEvents;
+				void readChainId(wallet.provider).then((chainId) => {
+					if (read === chainEvents && !subscriber.closed) reportChain(chainId);
+				});
+			};
+
+			const readAccounts = () => {
+				const read = ++accountEvents;
+				wallet.provider.request({ method: "eth_accounts" }).then(
+					(addresses) => {
+						if (read === accountEvents && !subscriber.closed)
+							reportAccounts(addresses);
+					},
+					(error) => {
+						if (read !== accountEvents || subscriber.closed) return;
+						console.error("Failed to get accounts", error);
+						reportAccounts([]);
+					},
+				);
+			};
+
+			const handleAccountsChanged = (addresses: string[]) => {
 				accountEvents++;
-				addresses$.next(addrs);
+				reportAccounts(addresses);
 			};
 
 			const handleChainChanged = (chainIdHex: unknown) => {
+				const chainId = normalizeEvmChainId(chainIdHex);
+				if (chainId === undefined && recovery?.awaitingChain) return;
 				chainEvents++;
-				chainId$.next(normalizeEvmChainId(chainIdHex));
+				reportChain(chainId);
 			};
 
 			const handleConnect = (connectInfo: { chainId?: unknown }) => {
-				chainEvents++;
-				chainId$.next(normalizeEvmChainId(connectInfo?.chainId));
+				if (recovery) recovery.needsAccounts = awaitingAccounts;
+				handleChainChanged(connectInfo?.chainId);
+				if (awaitingAccounts) readAccounts();
 			};
 
 			const handleDisconnect = () => {
+				accountEvents++;
 				chainEvents++;
+				pendingAddresses = undefined;
+				readingChain = false;
+				awaitingAccounts = true;
+				recovery = { awaitingChain: true, needsAccounts: false };
+				addresses$.next([]);
 				chainId$.next(undefined);
 			};
 
@@ -174,34 +275,36 @@ const getInjectedWalletAccounts$ = (
 			wallet.provider.on("connect", handleConnect);
 			wallet.provider.on("disconnect", handleDisconnect);
 
-			const accountEventsBeforeRead = accountEvents;
-			const accountsOutdated = () => accountEvents !== accountEventsBeforeRead;
-			wallet.provider
-				.request({ method: "eth_accounts" })
-				.then((addrs: string[]) => {
-					if (!accountsOutdated()) addresses$.next(addrs);
-				})
-				.catch((err) => {
-					console.error("Failed to get accounts", err);
-					if (!accountsOutdated()) addresses$.next([]);
-				});
+			reported?.release?.();
 
-			const chainEventsBeforeRead = chainEvents;
-			const chainOutdated = () => chainEvents !== chainEventsBeforeRead;
-			wallet.provider
-				.request({ method: "eth_chainId" })
-				.then((chainIdHex: unknown) => {
-					if (!chainOutdated()) chainId$.next(normalizeEvmChainId(chainIdHex));
-				})
-				.catch(() => {
-					if (!chainOutdated()) chainId$.next(undefined);
-				});
+			if (reported?.recovery) {
+				if (reported.recovery.needsAccounts) readAccounts();
+				else if (reported.recovery.awaitingChain && reported.addresses.length)
+					reportAccounts(reported.addresses);
+			} else {
+				const chainEventsBeforeRead = chainEvents;
+				readAccounts();
+				const chainOutdated = () => chainEvents !== chainEventsBeforeRead;
+				wallet.provider
+					.request({ method: "eth_chainId" })
+					.then((chainIdHex: unknown) => {
+						if (!chainOutdated())
+							chainId$.next(normalizeEvmChainId(chainIdHex));
+					})
+					.catch(() => {
+						if (!chainOutdated()) chainId$.next(undefined);
+					});
+			}
 
 			// Combine addresses + chainId into account list
 			const sub = combineLatest([addresses$, chainId$])
 				.pipe(
 					tap(([addresses, chainId]) =>
-						lastReported.set(wallet.provider, { addresses, chainId }),
+						lastReported.set(wallet.provider, {
+							addresses: pendingAddresses ?? addresses,
+							chainId,
+							recovery: addresses.length ? undefined : recovery,
+						}),
 					),
 					map(([addresses, chainId]) =>
 						addresses.map((addr) => getAccount(addr, chainId)),

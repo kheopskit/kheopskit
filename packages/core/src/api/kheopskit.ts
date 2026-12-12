@@ -98,6 +98,7 @@ export const kheopskitRun$ = <
 		let latest: KheopskitState | undefined;
 		let closed = false;
 		const waiters = new Set<StateWaiter>();
+		const discardedAccounts = new Set<WalletId>();
 		const pendingDiscovery = createDeferredConnects();
 		const injectedDisconnects = new Map<WalletId, BaseWallet["disconnect"]>();
 		const liveWaiters = new Set<(state: KheopskitState | undefined) => void>();
@@ -277,6 +278,10 @@ export const kheopskitRun$ = <
 		const liveWallets$ = getWallets$(kc, store, registryReads$, walletConnect$);
 		const accountFrames$ = getAccounts$(kc, liveWallets$);
 		const liveAccounts$ = accountFrames$.pipe(
+			tap(({ answered }) => {
+				for (const walletId of answered)
+					if (walletId.startsWith("ethereum:")) discardedAccounts.add(walletId);
+			}),
 			map(({ accounts }) => accounts.map(asLive)),
 		);
 
@@ -384,9 +389,10 @@ export const kheopskitRun$ = <
 					return {
 						config: kc,
 						wallets: [...wallets.items].sort(sortWallets).map(settleWithState),
-						accounts: withoutCachedAccountsOfUserDisconnects(
+						accounts: withoutStaleCachedAccounts(
 							accounts.items,
 							wallets.items,
+							discardedAccounts,
 						).sort(sortAccounts),
 						isHydrating: wallets.isHydrating || accounts.isHydrating,
 						isDiscovering,
@@ -496,9 +502,10 @@ const asLive = <T extends object>(item: T): T & { isPlaceholder: false } => {
 
 const noAnswerYet: AccountsFrame = { accounts: [], answered: [] };
 
-const withoutCachedAccountsOfUserDisconnects = (
+const withoutStaleCachedAccounts = (
 	accounts: BaseWalletAccount[],
 	wallets: (BaseWallet | WalletConnectWallet)[],
+	discardedAccounts: ReadonlySet<WalletId>,
 ): BaseWalletAccount[] => {
 	const disconnected = new Set(
 		wallets
@@ -506,7 +513,9 @@ const withoutCachedAccountsOfUserDisconnects = (
 			.map((w) => w.id),
 	);
 	return accounts.filter(
-		(a) => !a.isPlaceholder || !disconnected.has(a.walletId),
+		(a) =>
+			!a.isPlaceholder ||
+			(!disconnected.has(a.walletId) && !discardedAccounts.has(a.walletId)),
 	);
 };
 
