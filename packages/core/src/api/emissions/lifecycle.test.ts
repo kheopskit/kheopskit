@@ -37,9 +37,14 @@ const PLATFORMS = {
 
 type PlatformName = keyof typeof PLATFORMS;
 
-const talismanOn = <Name extends PlatformName>(name: Name) => {
-	const wallet: ReturnType<typeof installTalisman>[Name] =
-		installTalisman()[name];
+const talismanOn = <Name extends PlatformName>(
+	name: Name,
+	options?: Parameters<typeof installTalisman>[1],
+) => {
+	const wallet: ReturnType<typeof installTalisman>[Name] = installTalisman(
+		"Alice",
+		options,
+	)[name];
 	const { plugin, alice, changed } = PLATFORMS[name];
 	const loadPage = () => openPage(storage, { platforms: [plugin()] });
 	const shows = (status: string) => `${wallet.label} ${status}`;
@@ -229,9 +234,11 @@ describe("kheopskit$ emissions of a disconnect from the app while a reload resto
 		},
 	);
 
-	it("on Solana, a disconnect while Talisman's reconnect prompt is open shows the wallet disconnected without its cached accounts", async () => {
-		const { wallet, connectedPage, loadPage, shows, alice } =
-			talismanOn("solana");
+	it("on Solana, a disconnect while a wallet ignores silent and leaves its prompt open shows the wallet disconnected without its cached accounts", async () => {
+		const { wallet, connectedPage, loadPage, shows, alice } = talismanOn(
+			"solana",
+			{ solanaRevoked: "prompt" },
+		);
 		(await connectedPage()).close();
 		wallet.disconnectAll();
 		wallet.answerPrompts("hold");
@@ -291,29 +298,20 @@ describe("kheopskit$ emissions of a disconnect from the app while a reload resto
 });
 
 describe("kheopskit$ emissions of a disconnect from the app after a reconnect failed during hydration (#228)", () => {
-	const failedReconnectPage = async (
-		name: "polkadot" | "solana",
-		code: "CONNECT_FAILED" | "USER_REJECTED",
-	) => {
-		const talisman = talismanOn(name);
-		(await talisman.connectedPage()).close();
-		talisman.wallet.disconnectAll();
-		if (code === "USER_REJECTED") talisman.wallet.answerPrompts("refuse");
-		const page = talisman.loadPage();
-		await vi.advanceTimersByTimeAsync(1);
-		return { ...talisman, page };
-	};
-
-	it.each([
-		["polkadot", "CONNECT_FAILED"],
-		["solana", "USER_REJECTED"],
-	] as const)(
-		"on %s, a disconnect after the reconnect failed with %s shows the wallet disconnected without an error or its cached accounts",
-		async (name, code) => {
-			const { wallet, page, shows, alice } = await failedReconnectPage(
+	it.each(["polkadot", "solana"] as const)(
+		"on %s, a disconnect after a transient failure clears the error and cached accounts",
+		async (name) => {
+			const { wallet, loadPage, connectedPage, shows, alice } = talismanOn(
 				name,
-				code,
+				{
+					polkadotRevoked: { enableRejects: "Wallet unavailable" },
+					solanaRevoked: { message: "Wallet unavailable" },
+				},
 			);
+			(await connectedPage()).close();
+			wallet.disconnectAll();
+			const page = loadPage();
+			await vi.advanceTimersByTimeAsync(1);
 			const from = page.frames.length;
 			expect(page.frames.at(-1)).toEqual({
 				isDiscovering: true,
@@ -321,7 +319,7 @@ describe("kheopskit$ emissions of a disconnect from the app after a reconnect fa
 				wallets: [shows("disconnected")],
 				accounts: [`${alice} (cached)`],
 			});
-			expect(page.wallet(wallet.label).error?.code).toBe(code);
+			expect(page.wallet(wallet.label).error?.code).toBe("CONNECT_FAILED");
 
 			const disconnecting = page.wallet(wallet.label).disconnect();
 			await settle();
@@ -350,80 +348,42 @@ describe("kheopskit$ emissions of a reload after Talisman's Disconnect All", () 
 		return talisman;
 	};
 
-	it("on Polkadot, Talisman rejects the reconnect without a prompt, and the wallet shows disconnected with CONNECT_FAILED", async () => {
-		const { wallet, loadPage, shows, alice } =
-			await reloadAfterDisconnectAll("polkadot");
-		const page = loadPage();
-		await settle();
-
-		expect(page.frames).toEqual([
-			{
-				isDiscovering: true,
-				isHydrating: true,
-				wallets: [shows("connecting")],
-				accounts: [`${alice} (cached)`],
-			},
-			{
-				isDiscovering: true,
-				isHydrating: true,
-				wallets: [shows("disconnected")],
-				accounts: [`${alice} (cached)`],
-			},
-			{ isDiscovering: true, wallets: [shows("disconnected")], accounts: [] },
-			{ wallets: [shows("disconnected")], accounts: [] },
-		]);
-		expect(page.wallet(wallet.label).error?.code).toBe("CONNECT_FAILED");
-		expect(wallet.promptsShown()).toBe(1);
-	});
-
-	it("on Ethereum, Talisman's empty answer clears cached accounts immediately without a prompt", async () => {
-		const { wallet, loadPage, shows, alice } =
-			await reloadAfterDisconnectAll("ethereum");
-		const page = loadPage();
-		await settle();
-
-		expect(page.frames).toEqual([
-			{
-				isDiscovering: true,
-				isHydrating: true,
-				wallets: [shows("connecting")],
-				accounts: [`${alice} (cached)`],
-			},
-			{
-				isDiscovering: true,
-				isHydrating: true,
-				wallets: [shows("connected")],
-				accounts: [],
-			},
-			{ isDiscovering: true, wallets: [shows("connected")], accounts: [] },
-			{ wallets: [shows("connected")], accounts: [] },
-		]);
-		expect(wallet.promptsShown()).toBe(1);
-	});
-
-	it("on Solana, the reconnect opens Talisman's connect prompt during the page load (#198)", async () => {
-		const { wallet, loadPage, shows, alice } =
-			await reloadAfterDisconnectAll("solana");
-		wallet.answerPrompts("hold");
-		const page = loadPage();
-		await settle();
-
-		expect(wallet.openPrompts()).toBe(1);
-		expect(page.frames).toEqual([
-			{
-				isDiscovering: true,
-				isHydrating: true,
-				wallets: [shows("connecting")],
-				accounts: [`${alice} (cached)`],
-			},
-			{
-				isHydrating: true,
-				wallets: [shows("connecting")],
-				accounts: [`${alice} (cached)`],
-			},
-			{ wallets: [shows("connecting")], accounts: [] },
-		]);
-	});
+	it.each(Object.keys(PLATFORMS) as PlatformName[])(
+		"on %s, a revoked wallet drops cached accounts as it disconnects and stays forgotten",
+		async (name) => {
+			const { wallet, loadPage, shows, alice } =
+				await reloadAfterDisconnectAll(name);
+			const page = loadPage();
+			await vi.advanceTimersByTimeAsync(10);
+			expect(page.frames).toEqual([
+				{
+					isDiscovering: true,
+					isHydrating: true,
+					wallets: [shows("connecting")],
+					accounts: [`${alice} (cached)`],
+				},
+				{
+					isDiscovering: true,
+					isHydrating: true,
+					wallets: [shows("disconnected")],
+					accounts: [],
+				},
+			]);
+			expect(page.wallet(wallet.label).error).toBeUndefined();
+			page.close();
+			wallet.connectAll();
+			const next = loadPage();
+			await settle();
+			expect(
+				next.frames.every(
+					(frame) =>
+						frame.accounts.length === 0 &&
+						frame.wallets[0] === shows("disconnected"),
+				),
+			).toBe(true);
+			expect(wallet.promptsShown()).toBe(1);
+		},
+	);
 });
 
 describe("kheopskit$ emissions of Talisman on Ethereum", () => {

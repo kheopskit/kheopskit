@@ -207,9 +207,9 @@ try {
   before the extension is asked, so a disconnect still pending when the page
   unloads does not reconnect on the next load. If the extension refuses, the
   wallet is remembered again and stays connected. A `connect()` queued behind
-  a pending `disconnect()` rejects `ABORTED` as soon as its `signal` fires or
-  the last `kheopskit$` subscriber unsubscribes, even if the extension never
-  answers.
+  a pending `disconnect()` rejects `ABORTED` as soon as its `signal` fires,
+  the last `kheopskit$` subscriber unsubscribes, or a later `disconnect()`
+  cancels the queued injected wallet connection.
 - **Persistence is best-effort.** A storage write that throws
   (`QuotaExceededError`, a denied write) keeps the in-memory state while the
   store is observed (an unobserved store re-reads storage), and neither
@@ -466,7 +466,7 @@ at runtime.
 | Field | Type | Meaning |
 |-------|------|---------|
 | `wallet.status` | `"disconnected" \| "connecting" \| "connected"` | `connecting` while a `connect()` call or an auto-reconnect waits for the platform. On the WalletConnect connector, while `connect()` opens the modal. |
-| `wallet.error` | `KheopskitError \| undefined` | The last `connect()` or auto-reconnect that the platform refused (`USER_REJECTED`) or failed (`CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED` for a Wallet Standard wallet without `standard:connect`). Cleared when the next attempt starts, or on an injected wallet when `disconnect()` is called. An aborted attempt sets nothing. |
+| `wallet.error` | `KheopskitError \| undefined` | A refused manual `connect()` (`USER_REJECTED`) or a failed connection attempt (`CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED` for a Wallet Standard wallet without `standard:connect`). Cleared when the next attempt starts, or on an injected wallet when `disconnect()` is called. An aborted attempt sets nothing. |
 | `wallet.isConnected` | `boolean` | Unchanged, now defined as `status === "connected"`. No emission shows `isConnected: true` with another status. |
 
 Test code that builds wallet objects by hand needs `status`.
@@ -489,10 +489,13 @@ remembered list, whatever `autoReconnect` says.
 
 ### Refused reconnects are forgotten
 
-A reconnect opens no connect prompt while the site stays authorised in the
-extension. When the authorisation was revoked the extension prompts once; a
-refusal forgets the wallet (it leaves the remembered list), so the next load
-stays silent. Any other failure sets `wallet.error` and ends automatic
+Ethereum reads `eth_accounts` on reload. Solana requests a silent connection,
+which a wallet can ignore. Polkadot still calls `enable(appName)` and may
+prompt. A built-in wallet that returns no accounts or denies access is
+forgotten and shows as disconnected without an error. Its cached accounts
+disappear in the same update. Use Connect to request access again.
+
+Any other failure sets `wallet.error` and ends automatic
 reconnect for that wallet in the current `kheopskit$` run. The wallet stays
 remembered and can reconnect automatically when a new run starts. A manual
 `connect()` or `disconnect()` on a remembered wallet ends its automatic
@@ -671,8 +674,8 @@ custom plugin's wallet and account types type it as `isPlaceholder?: false`.
 
 | | v5 | v6 |
 |---|----|----|
-| `connect()` | throws `PendingWalletError` synchronously | waits for the live wallet with the same id and calls its `connect(options)`; rejects `WALLET_PENDING` if hydration ends without it, `ABORTED` if `signal` fires or the subscription ends first |
-| `disconnect()` | throws `PendingWalletError` synchronously | resolves at once |
+| `connect()` | throws `PendingWalletError` synchronously | waits for the live wallet with the same id and calls its `connect(options)`. Rejects `WALLET_PENDING` if hydration ends without it, `ABORTED` if `signal` fires, the subscription ends, or a later `disconnect()` cancels a waiting injected wallet connection |
+| `disconnect()` | throws `PendingWalletError` synchronously | calls the live wallet’s `disconnect()` when available, otherwise forgets the wallet. For injected wallets this also cancels waiting connections and reaches a discovered extension before it appears in the list |
 
 `PendingWalletError` is gone. On a bare `getHydratedSnapshot()` result, which
 has no live stream behind it, `connect()` rejects `WALLET_PENDING`.
@@ -760,9 +763,8 @@ now lists none holds hydration until `hydrationTimeout`.
 
 - When every cached wallet is discovered and settled, hydration ends at the
   grace period, without waiting for `load`.
-- A wallet that reconnects without sharing any account with the site settles
-  as soon as it answers; its cached accounts leave the list when hydration
-  ends.
+- A built-in wallet that returns no accounts on reload settles as
+  disconnected. Its cached accounts disappear in that same update.
 - A failed reconnect ends that wallet's wait.
 - A prompt the extension opens for a revoked site holds hydration until the
   user answers or `hydrationTimeout` elapses. After a refusal the wallet is

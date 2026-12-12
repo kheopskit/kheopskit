@@ -301,6 +301,15 @@ export const kheopskitRun$ = <
 			isDiscovering$,
 			reconnectCandidates$(store),
 		]).pipe(
+			tap(([wallets, , , remembered]) => {
+				for (const wallet of wallets)
+					if (
+						wallet.error &&
+						wallet.id !== WALLET_CONNECT_WALLET_ID &&
+						!remembered.includes(wallet.id)
+					)
+						discardedAccounts.add(wallet.id);
+			}),
 			map(([wallets, { accounts, answered }, isDiscovering, remembered]) =>
 				cachedWallets.every((cached) => {
 					const wallet = wallets.find((w) => w.id === cached.id);
@@ -389,16 +398,27 @@ export const kheopskitRun$ = <
 					return {
 						config: kc,
 						wallets: [...wallets.items].sort(sortWallets).map(settleWithState),
-						accounts: withoutStaleCachedAccounts(
-							accounts.items,
-							wallets.items,
-							discardedAccounts,
-						).sort(sortAccounts),
+						accounts: accounts.items,
 						isHydrating: wallets.isHydrating || accounts.isHydrating,
 						isDiscovering,
 					};
 				}),
 				debounceTime(0, asapScheduler),
+				map((state) => {
+					for (const wallet of state.wallets)
+						if (wallet.status === "disconnected" && !wallet.error)
+							discardedAccounts.add(wallet.id);
+					return {
+						...state,
+						accounts: state.accounts
+							.filter(
+								(account) =>
+									!account.isPlaceholder ||
+									!discardedAccounts.has(account.walletId),
+							)
+							.sort(sortAccounts),
+					};
+				}),
 				distinctUntilChanged(statesEqual),
 				tap((state) => {
 					latest = state;
@@ -501,23 +521,6 @@ const asLive = <T extends object>(item: T): T & { isPlaceholder: false } => {
 };
 
 const noAnswerYet: AccountsFrame = { accounts: [], answered: [] };
-
-const withoutStaleCachedAccounts = (
-	accounts: BaseWalletAccount[],
-	wallets: (BaseWallet | WalletConnectWallet)[],
-	discardedAccounts: ReadonlySet<WalletId>,
-): BaseWalletAccount[] => {
-	const disconnected = new Set(
-		wallets
-			.filter((w) => w.status === "disconnected" && w.error === undefined)
-			.map((w) => w.id),
-	);
-	return accounts.filter(
-		(a) =>
-			!a.isPlaceholder ||
-			(!disconnected.has(a.walletId) && !discardedAccounts.has(a.walletId)),
-	);
-};
 
 /**
  * A remembered wallet that reads disconnected without an error is still

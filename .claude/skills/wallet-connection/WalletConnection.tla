@@ -88,7 +88,7 @@ Cancel(x, kind) ==
 \* join(): every caller that passed a signal is a tracked "join" call
 SettleJoins(x, a) ==
     [x EXCEPT !.calls = [i \in DOMAIN x.calls |->
-        IF x.calls[i].kind = "join" /\ x.calls[i].a = a
+        IF x.calls[i].kind \in {"join", "retry"} /\ x.calls[i].a = a
         THEN DoneCall ELSE x.calls[i]]]
 
 \* startConnect(): the AbortController listener
@@ -116,13 +116,20 @@ StartConnect(x, sig, isAuto) ==
                        !.autoStarts = @ + (IF isAuto THEN 1 ELSE 0)]
     IN Join(y, a, sig)
 
+\* A manual call during a silent check can retry interactively if access was lost.
+JoinPending(x, sig) ==
+    IF x.att[x.cur].auto
+    THEN AddCall(x, [kind |-> "retry", a |-> x.cur, d |-> 0, sig |-> sig,
+                     done |-> FALSE, fresh |-> FALSE, run |-> x.run])
+    ELSE Join(x, x.cur, sig)
+
 \* connect()
 EngineConnect(x, sig, isAuto) ==
     CASE ~x.live \/ ~x.present     -> x
       [] x.status = "connected"     -> x
       [] x.status = "disconnecting" -> AddCall(x, [kind |-> "queued", a |-> 0, d |-> x.cur, sig |-> sig,
                                                    done |-> FALSE, fresh |-> FALSE, run |-> x.run])
-      [] x.status = "connecting"    -> Join(x, x.cur, sig)
+      [] x.status = "connecting"    -> JoinPending(x, sig)
       [] OTHER                      -> StartConnect(x, sig, isAuto)
 
 \* forgetAndDisconnect(): adapter.disconnect is called after the forget
@@ -138,7 +145,7 @@ FinishDisconnectOther(x, f) ==
 
 \* disconnect(); `c` is the caller's tracked promise
 Disconnect(state, c, pausing) ==
-    LET x == Cancel(state, "queued") IN
+    LET x == Cancel(Cancel(state, "queued"), "retry") IN
     CASE x.status = "connected" ->
             \* disconnectConnected(): disconnecting first, then forgetAndDisconnect()
             LET d == Len(x.dis) + 1
@@ -277,16 +284,24 @@ PlatformGrants ==
                  THEN x
                  ELSE PauseOnWrite(x, Remember(SettleJoins([x EXCEPT !.status = "connected", !.cur = 0], a)))
 
-\* startConnect(): adapter.connect rejects; wallets.ts reconnect() then forgets on USER_REJECTED
+\* An empty or refused restore forgets the wallet. Only silent checks allow
+\* a waiting user click to retry. A joined refusal surfaces the error while
+\* still forgetting the wallet. A temporary failure stays remembered.
 PlatformRefuses ==
     /\ Idle
-    /\ \E a \in DOMAIN s.att, userRejected \in BOOLEAN :
+    /\ \E a \in DOMAIN s.att, outcome \in {"failed", "denied", "silentDenied"} :
          /\ ~s.att[a].answered
          /\ LET x == [s EXCEPT !.att[a] = AnsweredAttempt]
-                y == SettleJoins([x EXCEPT !.status = "failed", !.cur = a], a)
-            IN s' = CASE s.att[a].aborted              -> x
-                      [] s.att[a].auto /\ userRejected -> Enqueue(y, {[t |-> "autoCatch", i |-> s.att[a].run, ok |-> FALSE]})
-                      [] OTHER                         -> y
+                y == SettleJoins(x, a)
+                waiting == {i \in DOMAIN s.calls : s.calls[i].kind = "retry" /\ s.calls[i].a = a}
+                retry == Enqueue(x, {[t |-> "wake", i |-> i, ok |-> FALSE] : i \in waiting})
+                z == IF outcome = "silentDenied" THEN retry ELSE y
+            IN s' = CASE s.att[a].aborted -> x
+                      [] s.att[a].auto /\ outcome = "denied" /\ waiting # {} ->
+                           PauseOnWrite(x, Forget([y EXCEPT !.status = "failed", !.cur = a]))
+                      [] s.att[a].auto /\ outcome # "failed" ->
+                           PauseOnWrite(x, Forget([z EXCEPT !.status = "none", !.cur = 0]))
+                      [] OTHER -> [y EXCEPT !.status = "failed", !.cur = a]
 
 \* forgetAndDisconnect(): adapter.disconnect resolves (or `await undefined` without one)
 PlatformDisconnects ==
@@ -313,18 +328,13 @@ Microtask ==
     /\ s.frame = None /\ ~AutoReconnectDue(s)
     /\ \E m \in s.mq :
          LET x == [s EXCEPT !.mq = @ \ {m}]
-             c == IF m.t \in {"wake", "phWake"} THEN s.calls[m.i] ELSE DoneCall
+             c == s.calls[m.i]
          IN
-         CASE m.t = "autoCatch" ->
-                \* wallets.ts reconnect(): catch, unless the run ended
-                s' = IF m.i = s.run /\ s.live
-                     THEN PauseOnWrite(x, Forget(x))
-                     ELSE x
-           [] c.done -> s' = x
+         CASE c.done -> s' = x
            [] c.kind = "dc" ->
                 s' = [x EXCEPT !.calls[m.i] = DoneCall, !.quiet = @ \/ (m.ok /\ c.fresh)]
-           [] c.kind = "queued" ->
-                \* untilSettled() resolves, then connect() runs again
+           [] c.kind \in {"queued", "retry"} ->
+                \* disconnect settled or silent check denied access
                 s' = LET y == [x EXCEPT !.calls[m.i] = DoneCall] IN
                      IF c.run = s.run THEN EngineConnect(y, c.sig, FALSE) ELSE y
            [] c.kind = "ph" ->

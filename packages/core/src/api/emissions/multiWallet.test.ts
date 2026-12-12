@@ -39,7 +39,6 @@ const SHOWN = {
 		wallet: "connecting (cached)",
 		accounts: "cached",
 	},
-	"failed, accounts cached": { wallet: "disconnected", accounts: "cached" },
 } as const;
 
 type Shown = keyof typeof SHOWN;
@@ -48,7 +47,6 @@ type Flags = { isDiscovering?: true; isHydrating?: true };
 
 const DISCOVERING_HYDRATING: Flags = { isDiscovering: true, isHydrating: true };
 const DISCOVERING: Flags = { isDiscovering: true };
-const HYDRATING: Flags = { isHydrating: true };
 const SETTLED: Flags = {};
 
 type Shows = Partial<Record<Label, Shown>>;
@@ -321,111 +319,70 @@ describe("kheopskit$ emissions for a user with Talisman, SubWallet, MetaMask and
 			]);
 		});
 
-		it("a wallet the user revoked shows its connect popup once; refused, it shows disconnected, its cached accounts leave with hydration, and the next load leaves it alone", async () => {
+		it("a revoked wallet disappears from accounts while the other wallets reconnect", async () => {
 			const { metaMask } = installWallets();
-			const page = await reloadedPage(() => {
-				metaMask.ethereum.disconnectAll();
-				metaMask.ethereum.answerPrompts("refuse");
-			});
-
-			const mmRefused: Shows = {
-				"MetaMask/ethereum": "failed, accounts cached",
-			};
+			const page = await reloadedPage(metaMask.ethereum.disconnectAll);
+			const removed: Shows = { "MetaMask/ethereum": "disconnected" };
 			expect(page.frames).toEqual([
 				frame(DISCOVERING_HYDRATING, "reconnecting"),
 				...changes(DISCOVERING_HYDRATING, "reconnecting", {}, [
-					{ "Talisman/solana": "connected" },
-					{ "Phantom/solana": "connected" },
-					mmRefused,
+					...landing(["Talisman/solana", "Phantom/solana"]),
+					removed,
 					...landing(
 						without(
 							RECONNECT_ORDER,
+							"MetaMask/ethereum",
 							"Talisman/solana",
 							"Phantom/solana",
-							"MetaMask/ethereum",
 						),
 					),
 				]),
-				frame(DISCOVERING, "connected", {
-					"MetaMask/ethereum": "disconnected",
-				}),
-				frame(SETTLED, "connected", { "MetaMask/ethereum": "disconnected" }),
+				frame(DISCOVERING, "connected", removed),
+				frame(SETTLED, "connected", removed),
 			]);
-			expect(metaMask.ethereum.promptsShown()).toBe(2);
-			expect(page.wallet("MetaMask/ethereum").error?.code).toBe(
-				"USER_REJECTED",
-			);
-
-			page.close();
-			const next = loadPage();
-			await settle();
-			expect(metaMask.ethereum.promptsShown()).toBe(2);
-			expect(next.frames.at(-1)).toEqual(
-				frame(SETTLED, "connected", { "MetaMask/ethereum": "disconnected" }),
-			);
-		});
-
-		it("a wallet the user revoked keeps its popup open past hydrationTimeout, shows connecting without accounts, then connected once approved", async () => {
-			const { metaMask } = installWallets();
-			const page = await reloadedPage(() => {
-				metaMask.ethereum.disconnectAll();
-				metaMask.ethereum.answerPrompts("hold");
-			});
-			expect(metaMask.ethereum.openPrompts()).toBe(1);
-			metaMask.ethereum.releasePrompts("approve");
-			await settle();
-
-			const mmWaiting: Shows = { "MetaMask/ethereum": "reconnecting" };
-			expect(page.frames).toEqual([
-				frame(DISCOVERING_HYDRATING, "reconnecting"),
-				...changes(
-					DISCOVERING_HYDRATING,
-					"reconnecting",
-					mmWaiting,
-					landing(without(RECONNECT_ORDER, "MetaMask/ethereum")),
+			expect(metaMask.ethereum.promptsShown()).toBe(1);
+			expect(page.wallet(metaMask.ethereum.label).error).toBeUndefined();
+			expect(
+				await page.framesDuring(() =>
+					page.wallet(metaMask.ethereum.label).connect(),
 				),
-				frame(HYDRATING, "connected", mmWaiting),
+			).toEqual([
 				frame(SETTLED, "connected", { "MetaMask/ethereum": "connecting" }),
 				frame(SETTLED, "connected"),
 			]);
+			expect(metaMask.ethereum.promptsShown()).toBe(2);
 		});
 
-		it("after Talisman's Disconnect All on every platform, Talisman's Polkadot reconnect fails once and stays disconnected while other wallets land, and its Solana reconnect opens a prompt (#198)", async () => {
+		it("revoking Talisman on all three platforms clears only its accounts and opens no prompt", async () => {
 			const { talisman } = installWallets();
 			const page = await reloadedPage(() => {
-				talisman.polkadot.disconnectAll();
-				talisman.ethereum.disconnectAll();
-				talisman.solana.disconnectAll();
-				talisman.solana.answerPrompts("hold");
+				for (const wallet of Object.values(talisman)) wallet.disconnectAll();
 			});
-
-			const failed: Shows = { "Talisman/polkadot": "failed, accounts cached" };
+			const removed = each(
+				["Talisman/polkadot", "Talisman/ethereum", "Talisman/solana"],
+				"disconnected",
+			);
 			expect(page.frames).toEqual([
 				frame(DISCOVERING_HYDRATING, "reconnecting"),
 				...changes(DISCOVERING_HYDRATING, "reconnecting", {}, [
-					failed,
+					{ "Talisman/polkadot": "disconnected" },
 					{ "Phantom/solana": "connected" },
-					{ "SubWallet/polkadot": "connected" },
-					{ "MetaMask/ethereum": "connected" },
-					{ "Phantom/ethereum": "connected" },
-					{ "SubWallet/ethereum": "connected" },
-					{ "Talisman/ethereum": "connected without accounts" },
+					{ "Talisman/solana": "disconnected" },
+					...landing([
+						"SubWallet/polkadot",
+						"MetaMask/ethereum",
+						"Phantom/ethereum",
+						"SubWallet/ethereum",
+					]),
+					{ "Talisman/ethereum": "disconnected" },
 				]),
-				frame(HYDRATING, "connected", {
-					...failed,
-					"Talisman/ethereum": "connected without accounts",
-					"Talisman/solana": "reconnecting",
-				}),
-				frame(SETTLED, "connected", {
-					"Talisman/polkadot": "disconnected",
-					"Talisman/ethereum": "connected without accounts",
-					"Talisman/solana": "connecting",
-				}),
+				frame(DISCOVERING, "connected", removed),
+				frame(SETTLED, "connected", removed),
 			]);
-			expect(talisman.solana.openPrompts()).toBe(1);
-			expect(page.wallet("Talisman/polkadot").error?.code).toBe(
-				"CONNECT_FAILED",
-			);
+			for (const wallet of Object.values(talisman)) {
+				expect(wallet.promptsShown()).toBe(1);
+				expect(page.wallet(wallet.label).error).toBeUndefined();
+			}
 		});
 	});
 });

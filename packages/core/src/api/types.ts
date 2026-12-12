@@ -117,8 +117,8 @@ export type BaseWallet = {
 	 */
 	status: WalletStatus;
 	/**
-	 * The last `connect()` or auto-reconnect that the platform refused or
-	 * failed (`USER_REJECTED` or `CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED`
+	 * A refused manual `connect()` (`USER_REJECTED`) or a failed connection
+	 * attempt (`CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED`
 	 * for a Wallet Standard wallet without `standard:connect`). Cleared when
 	 * the next attempt starts or `disconnect()` is called. An aborted attempt
 	 * sets nothing.
@@ -431,13 +431,16 @@ export type KheopskitConfig<
 	 * The WalletConnect row is not governed by this option: AppKit restores its
 	 * own session on load, and the row hydrates `connecting` while it does.
 	 *
-	 * A reconnect opens no connect prompt while the site stays authorised in
-	 * the extension. When the authorisation was revoked the extension prompts
-	 * once; a refusal forgets the wallet, so the next load stays silent. A manual
-	 * `connect()` or `disconnect()` on a remembered wallet ends its automatic
-	 * reconnect for the session. A `disconnect()` forgets the wallet whatever
-	 * its status, so one made while the automatic reconnect still waits for the
-	 * extension aborts it, and the next load does not reconnect it.
+	 * Ethereum reads `eth_accounts` and Solana requests a silent connection.
+	 * A Solana wallet that ignores this option or a Polkadot extension that
+	 * requires authorisation can still prompt. A built-in wallet that reports
+	 * no accounts or denies access is forgotten and shows disconnected with
+	 * no error or cached accounts. Other failures keep it remembered.
+	 *
+	 * A manual `connect()` or `disconnect()` on a remembered wallet ends its
+	 * automatic reconnect for the session. A `disconnect()` forgets the wallet
+	 * whatever its status, so one made while the automatic reconnect still
+	 * waits for the extension aborts it, and the next load does not reconnect it.
 	 * Automatic reconnect also ends when the wallet disappears mid-attempt; the
 	 * wallet stays remembered for the next load.
 	 *
@@ -519,9 +522,8 @@ export type KheopskitConfig<
 	 *   not appeared holds hydration until discovery ends (1100 ms after `load`
 	 *   or after subscribe, whichever is later, or later while a WalletConnect
 	 *   connector loads), or until `hydrationTimeout`.
-	 * - A wallet that reconnects without sharing any account with the site
-	 *   settles as soon as it answers; its cached accounts leave the list when
-	 *   hydration ends.
+	 * - A built-in wallet that returns no accounts on reload settles as
+	 *   disconnected. Its cached accounts disappear in that same update.
 	 * - A failed reconnect ends that wallet's wait.
 	 * - A prompt the extension opens for a revoked site holds hydration until
 	 *   the user answers or `hydrationTimeout` elapses.

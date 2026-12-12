@@ -116,6 +116,17 @@ export const getPolkadotWallets$ = (
 				distinctUntilChanged<WalletId[]>(isEqual),
 			),
 			getWalletId: (walletId) => walletId,
+			reconnect: "enable",
+			isAccessRevoked: (error) => {
+				const message = (error as { message?: unknown } | null)?.message;
+				return (
+					typeof message === "string" &&
+					/^(No (Talisman wallet )?accounts are authorised to connect( to .+)?|Site has not been authorised yet|Cancelled by user)$/.test(
+						message,
+					)
+				);
+			},
+			grantsNoAccount: (injected) => latestAccounts.get(injected)?.length === 0,
 			connect: (walletId) =>
 				connectExtension(
 					parseWalletId(walletId).identifier,

@@ -25,6 +25,7 @@ import {
 	getSessionCaip10s,
 	type LiveWalletConnectWallet,
 } from "../platformAccounts";
+import { AccessRevoked } from "../reconnect";
 import type { WalletConnectWallet } from "../types";
 import type {
 	EthereumAccount,
@@ -85,10 +86,15 @@ const readChainId = (provider: EIP1193Provider) =>
 		),
 	);
 
-export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
+export const requestAccountsOnChain = async (
+	provider: EIP1193Provider,
+	automatic = false,
+) => {
 	lastReported.get(provider)?.release?.();
 	const reported: ReportedAccounts = { addresses: [], chainId: undefined };
 	let accountsChanged = false;
+	let reconnected = false;
+	let wakeOnConnect: (() => void) | undefined;
 	let chainEvents = 0;
 	const handleAccountsChanged = (addresses: string[]) => {
 		accountsChanged = true;
@@ -103,11 +109,14 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 		chainEvents++;
 	};
 	const handleConnect = (info: { chainId?: unknown }) => {
+		reconnected = true;
+		wakeOnConnect?.();
 		if (!reported.recovery) return;
 		reported.recovery.needsAccounts = !reported.addresses.length;
 		handleChainChanged(info?.chainId);
 	};
 	const handleDisconnect = () => {
+		reconnected = false;
 		accountsChanged = false;
 		reported.addresses = [];
 		reported.chainId = undefined;
@@ -126,11 +135,34 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 	provider.on("disconnect", handleDisconnect);
 	provider.on("connect", handleConnect);
 	try {
-		const approved = await provider.request({ method: "eth_requestAccounts" });
-		if (!accountsChanged && approved.length) handleAccountsChanged(approved);
+		let approved: string[];
+		if (automatic) {
+			const connected = new Promise<void>((resolve) => {
+				wakeOnConnect = resolve;
+			});
+			const initial = provider.request({ method: "eth_accounts" });
+			const answer = await Promise.race([initial, connected]);
+			wakeOnConnect = undefined;
+			if (accountsChanged) approved = reported.addresses;
+			else if (reconnected)
+				approved = await provider.request({ method: "eth_accounts" });
+			else approved = answer ?? (await initial);
+		} else {
+			approved = await provider.request({ method: "eth_requestAccounts" });
+		}
+		if (automatic && !(accountsChanged ? reported.addresses : approved).length)
+			throw new AccessRevoked();
+		if (
+			!accountsChanged &&
+			approved.length &&
+			!(automatic && reported.recovery && !reconnected)
+		)
+			handleAccountsChanged(approved);
 		const read = chainEvents;
 		const hadAccounts = reported.addresses.length > 0;
 		const chainId = await readChainId(provider);
+		if (automatic && accountsChanged && !reported.addresses.length)
+			throw new AccessRevoked();
 		const recovery = reported.recovery;
 		if (read === chainEvents) {
 			if (!recovery) reported.chainId = chainId;

@@ -105,6 +105,7 @@ describe("KheopskitProvider lifecycle", () => {
 			address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
 		};
 
+		fake.setAccounts([alice]);
 		const { unmount } = render(
 			<KheopskitProvider config={config} store={store}>
 				<WalletNames />
@@ -112,7 +113,7 @@ describe("KheopskitProvider lifecycle", () => {
 		);
 		await act(() => vi.advanceTimersByTimeAsync(1000));
 		writes.mockClear();
-		fake.setAccounts([alice]);
+		fake.setAccounts([]);
 		await act(() => vi.advanceTimersByTimeAsync(5000));
 		const writesWhileMounted = writes.mock.calls.length;
 
@@ -120,7 +121,7 @@ describe("KheopskitProvider lifecycle", () => {
 		await Promise.resolve();
 		store.destroy();
 		writes.mockClear();
-		fake.setAccounts([]);
+		fake.setAccounts([alice]);
 		await vi.advanceTimersByTimeAsync(5000);
 
 		expect({
