@@ -1,8 +1,6 @@
 #!/usr/bin/env node
-// Checks that the main config still catches each mutant below: a copy of the
-// spec that mirrors a one-line break in the code. Any property breaking counts
-// (TLC reports the first it finds). Exits 1 when a mutant passes, or when its
-// text no longer matches the spec; then update the mutant.
+// Each mutant restores a broken behavior in a copy of the spec. Run the four
+// races separately so one counterexample cannot mask another.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -12,9 +10,38 @@ import { fileURLToPath } from "node:url";
 const skillDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const spec = readFileSync(path.join(skillDir, "WalletConnection.tla"), "utf8");
 
+const findings = readFileSync(path.join(skillDir, "Findings.cfg"), "utf8");
+const forgetOnly = [
+	[`x.published = "live" \\/ x.retained`, `x.published = "live"`],
+];
+
 const mutants = [
 	{
-		code: "injectedWallets.ts disconnectConnected(): forget before setting `disconnecting` (the order before #236)",
+		code: "A: forget only while the connected extension is missing",
+		scenario: "LeavesWhileHeld",
+		expect: "DisconnectSticks",
+		edits: forgetOnly,
+	},
+	{
+		code: "B: leave placeholder connects waiting on disconnect",
+		scenario: "DisconnectWhilePlaceholderConnectWaits",
+		expect: "DisconnectSticks",
+		edits: [[`Cancel(x, "ph")`, "x"]],
+	},
+	{
+		code: "C: leave connects queued behind a disconnect",
+		scenario: "DisconnectWhileConnectWaitsOnDisconnect",
+		expect: "DisconnectSticks",
+		edits: [[`Cancel(state, "queued")`, "state"]],
+	},
+	{
+		code: "D: forget only after injection but before live publication",
+		scenario: "DisconnectBeforeLivePublication",
+		expect: "DisconnectSticks",
+		edits: forgetOnly,
+	},
+	{
+		code: "injectedWallets.ts disconnectConnected(): forget before setting `disconnecting`",
 		expect: "DisconnectSticks",
 		edits: [
 			[
@@ -60,8 +87,8 @@ const mutants = [
 		expect: "ConnectedIsRemembered",
 		edits: [
 			[
-				`                    THEN Pause(Remember([x EXCEPT !.status = "connected", !.cur = 0]),`,
-				`                    THEN Pause(([x EXCEPT !.status = "connected", !.cur = 0]),`,
+				`THEN PauseOnWrite(x, Remember([x EXCEPT !.status = "connected", !.cur = 0]))`,
+				`THEN [x EXCEPT !.status = "connected", !.cur = 0]`,
 			],
 		],
 	},
@@ -91,9 +118,20 @@ try {
 		if (text === undefined) continue;
 		const file = path.join(work, `Mutant${index + 1}.tla`);
 		writeFileSync(file, text);
+		const args = [];
+		if (mutant.scenario) {
+			const config = path.join(work, "Scenario.cfg");
+			writeFileSync(
+				config,
+				findings.replace(/(\w+) = TRUE$/gm, (line, name) =>
+					name === mutant.scenario ? line : `${name} = FALSE`,
+				),
+			);
+			args.push(config);
+		}
 		let output = "";
 		try {
-			output = execFileSync(path.join(skillDir, "scripts/check.sh"), [], {
+			output = execFileSync(path.join(skillDir, "scripts/check.sh"), args, {
 				env: { ...process.env, SPEC: file },
 				encoding: "utf8",
 				stdio: ["ignore", "pipe", "inherit"],
@@ -112,6 +150,12 @@ try {
 		console.log(
 			`${broken ? "CAUGHT" : "MISSED"} ${mutant.code}\n       ${broken ? `${broken} breaks` : "every property holds"} (written for ${mutant.expect})`,
 		);
+		if (mutant.scenario && broken) {
+			const steps = [...output.matchAll(/^State \d+: <(\w+)>/gm)].map(
+				([, action]) => action,
+			);
+			console.log(`       ${steps.join(" -> ")}`);
+		}
 		const caught = broken !== undefined;
 		if (!caught) failures++;
 	}
