@@ -244,7 +244,7 @@ export type EthereumBehavior = {
 	delivery: Delivery;
 	/** How `eth_requestAccounts` rejects when the user refuses its prompt. */
 	refusal: EthereumError;
-	/** What `eth_requestAccounts` does for a site the user revoked in the wallet. */
+	/** A revoked site can prompt on `eth_requestAccounts`. The same wallet returns [] to `eth_accounts`. */
 	revoked: "prompt" | "answers no account" | EthereumError;
 	/** The events, in order, when the user removes the site's accounts. */
 	disconnectAllEvents: EthereumEvent[];
@@ -352,7 +352,11 @@ export const installEthereumWallet = (
 	const provider = {
 		request: async ({ method }: { method: string }) => {
 			if (method === "eth_requestAccounts") return requestAccounts();
-			if (method === "eth_accounts") return answerAccounts(visible());
+			if (method === "eth_accounts") {
+				if (access === "revoked" && typeof behavior.revoked === "object")
+					return reject(behavior.revoked);
+				return answerAccounts(visible());
+			}
 			if (method === "eth_chainId") {
 				const read = chainId;
 				if (stalledChainRead)
@@ -419,6 +423,7 @@ export const installEthereumWallet = (
 type ChangeTiming = "before resolving" | "after resolving" | "never";
 
 export type SolanaBehavior = {
+	silentRevocation?: "empty" | "prompt" | { message: string };
 	delivery: Delivery;
 	/** The message `standard:connect` rejects with when the user refuses its prompt. */
 	refusal: string;
@@ -487,8 +492,15 @@ export const installSolanaWallet = (
 		features: {
 			"standard:connect": {
 				version: "1.0.0",
-				connect: async () => {
+				connect: async ({ silent = false } = {}) => {
 					if (access !== "authorized") {
+						const revoked = behavior.silentRevocation;
+						if (silent && revoked !== "prompt")
+							return deliver(() => {
+								if (typeof revoked === "object")
+									throw new Error(revoked.message);
+								return { accounts: [] };
+							});
 						if ((await prompts.ask()) === "refuse")
 							return deliver(() => {
 								throw new Error(behavior.refusal);
@@ -562,7 +574,13 @@ export const installSolanaWallet = (
  * examples of what kheopskit meets, not a contract: a wallet may change any of
  * them in its next release.
  */
-export const installTalisman = (person: Person = "Alice") => ({
+export const installTalisman = (
+	person: Person = "Alice",
+	options?: {
+		polkadotRevoked?: PolkadotBehavior["revoked"];
+		solanaRevoked?: SolanaBehavior["silentRevocation"];
+	},
+) => ({
 	polkadot: installPolkadotWallet(
 		{ name: "Talisman", accounts: [person] },
 		{
@@ -570,7 +588,7 @@ export const installTalisman = (person: Person = "Alice") => ({
 			refusal: {
 				accountsGetRejects: `Site ${window.location.origin} has not been authorised for Talisman yet`,
 			},
-			revoked: {
+			revoked: options?.polkadotRevoked ?? {
 				enableRejects: `No Talisman wallet accounts are authorised to connect to ${window.location.href}`,
 			},
 		},
@@ -589,7 +607,11 @@ export const installTalisman = (person: Person = "Alice") => ({
 	),
 	solana: installSolanaWallet(
 		{ name: "Talisman", accounts: [person] },
-		{ ...SOLANA_BASELINE, refusal: "Rejected" },
+		{
+			...SOLANA_BASELINE,
+			refusal: "Rejected",
+			silentRevocation: options?.solanaRevoked ?? { message: "Unauthorized" },
+		},
 	),
 });
 

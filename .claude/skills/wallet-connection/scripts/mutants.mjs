@@ -35,6 +35,13 @@ const mutants = [
 		edits: [[`Cancel(state, "queued")`, "state"]],
 	},
 	{
+		code: "keep an interactive retry after a later disconnect",
+		expect: "DisconnectSticks",
+		edits: [
+			[`Cancel(Cancel(state, "queued"), "retry")`, `Cancel(state, "queued")`],
+		],
+	},
+	{
 		code: "D: forget only after injection but before live publication",
 		scenario: "DisconnectBeforeLivePublication",
 		expect: "DisconnectSticks",
@@ -72,7 +79,7 @@ const mutants = [
 		code: "injectedWallets.ts connect(): drop the `connecting` branch that joins the pending attempt",
 		expect: "AskedOnce",
 		edits: [
-			[`      [] x.status = "connecting"    -> Join(x, x.cur, sig)\n`, ""],
+			[`      [] x.status = "connecting"    -> JoinPending(x, sig)\n`, ""],
 		],
 	},
 	{

@@ -340,6 +340,7 @@ describe("kheopskitRun$ reload with a cached connected wallet", () => {
 			.filter((status, i, all) => i === 0 || status !== all[i - 1]);
 
 	it("isConnected is true only when status is connected", async () => {
+		talisman.setAccounts([{ address: ALICE, type: "sr25519" }]);
 		const store = memoryStore();
 		store.rememberWallet(talisman.walletId);
 		store.setCachedState([cachedWallet], [cachedAccount]);
@@ -513,19 +514,16 @@ describe("kheopskitRun$ placeholders", () => {
 		});
 
 		it("live accounts identical to their placeholders emit before hydration ends", async () => {
-			talisman.setAccounts([]);
 			const states = record(seedStore(true));
 			await vi.advanceTimersByTimeAsync(0);
 			talisman.resolveEnable();
-			await vi.advanceTimersByTimeAsync(200);
-			talisman.setAccounts(accounts);
-			await vi.advanceTimersByTimeAsync(3800);
+			await vi.advanceTimersByTimeAsync(4000);
 
 			const firstLive = states.findIndex((s) =>
 				s.accounts.some((a) => !a.isPlaceholder),
 			);
 			expect(firstLive).toBeGreaterThan(0);
-			expect(walletIn(states[firstLive - 1])?.status).toBe("connected");
+			expect(walletIn(states[firstLive - 1])?.status).toBe("connecting");
 			expect(
 				states[firstLive]?.accounts.map((a) => [a.isPlaceholder, a.address]),
 			).toEqual(addresses.map((address) => [false, address]));
@@ -973,7 +971,7 @@ describe("kheopskitRun$ hydration end", () => {
 		]);
 	});
 
-	it("hydration ends when a reconnected wallet answers no account, its cached accounts leave, and accounts it lists later land live", async () => {
+	it("hydration ends when a reconnected wallet answers no account, its cached accounts leave, and later accounts need a fresh connect", async () => {
 		const fake = heldTalisman([]);
 		resolveEnableAt(fake, 1000);
 		setTimeout(() => fake.setAccounts([ALICE]), 1200);
@@ -987,12 +985,11 @@ describe("kheopskitRun$ hydration end", () => {
 			"5CachedTwo",
 		]);
 		expect(await hydratingAt(states, 1)).toBe(false);
-		expect(walletIn(states, talisman)?.status).toBe("connected");
+		expect(walletIn(states, talisman)?.status).toBe("disconnected");
 		expect(states.at(-1)?.accounts).toEqual([]);
 		expect(await hydratingAt(states, 200)).toBe(false);
-		expect(
-			states.at(-1)?.accounts.map((a) => [a.isPlaceholder, a.address]),
-		).toEqual([[false, ALICE.address]]);
+		expect(states.at(-1)?.accounts).toEqual([]);
+		expect(store.getCachedState().accounts).toEqual([]);
 	});
 
 	it("hydration waits for a reconnected wallet's account answer and ends on an empty one", async () => {

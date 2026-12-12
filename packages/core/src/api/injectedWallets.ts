@@ -12,6 +12,7 @@ import {
 import type { WalletId } from "../utils/WalletId";
 import { createDeferredConnects } from "./deferredConnects";
 import { abortedError, type KheopskitError, toConnectError } from "./errors";
+import { AccessRevoked, forgetRevokedWallet, reconnect } from "./reconnect";
 import type { KheopskitStore } from "./store";
 import type { BaseWallet, ConnectOptions, WalletStatus } from "./types";
 
@@ -58,7 +59,13 @@ export type InjectedWalletsAdapter<
 	 * Platform connect call. The resolved value is retained as the wallet's
 	 * live handle until disconnect.
 	 */
-	connect: (source: TSource, walletId: WalletId) => Promise<THandle>;
+	connect: (
+		source: TSource,
+		walletId: WalletId,
+		automatic: boolean,
+	) => Promise<THandle>;
+	reconnect?: "silent" | "enable";
+	isAccessRevoked?: (error: unknown) => boolean;
 	/** `true` maps the platform's rejection to `USER_REJECTED`; absent means never. */
 	isUserRejection?: (error: unknown) => boolean;
 	releaseAbandonedHandle?: (handle: THandle, walletId: WalletId) => void;
@@ -89,6 +96,7 @@ export type InjectedWalletsAdapter<
 type Connecting = {
 	status: "connecting";
 	promise: Promise<void>;
+	silent: boolean;
 	anchored: boolean;
 	waiting: number;
 	answered: boolean;
@@ -181,6 +189,7 @@ export const createInjectedWallets$ = <
 			source: TSource,
 			walletId: WalletId,
 			signal: AbortSignal | undefined,
+			automatic: boolean,
 		): Promise<void> => {
 			const controller = new AbortController();
 			const promise = new Promise<void>((resolve, reject) => {
@@ -193,7 +202,7 @@ export const createInjectedWallets$ = <
 					{ once: true },
 				);
 				new Promise<THandle>((res) =>
-					res(adapter.connect(source, walletId)),
+					res(adapter.connect(source, walletId, automatic)),
 				).then(
 					(handle) => {
 						connecting.answered = true;
@@ -211,6 +220,18 @@ export const createInjectedWallets$ = <
 							walletId,
 							adapter.isUserRejection ?? (() => false),
 						);
+						if (
+							automatic &&
+							(error instanceof AccessRevoked ||
+								adapter.isAccessRevoked?.(error) ||
+								connectError.code === "USER_REJECTED")
+						) {
+							forgetRevokedWallet(store, walletId);
+							if (!controller.signal.aborted)
+								setConnection(walletId, undefined);
+							reject(connecting.silent ? new AccessRevoked() : connectError);
+							return;
+						}
 						setConnection(walletId, {
 							status: "disconnected",
 							error: connectError,
@@ -222,6 +243,7 @@ export const createInjectedWallets$ = <
 			const connecting: Connecting = {
 				status: "connecting",
 				promise,
+				silent: automatic && adapter.reconnect === "silent",
 				anchored: false,
 				waiting: 0,
 				answered: false,
@@ -257,6 +279,7 @@ export const createInjectedWallets$ = <
 			source: TSource,
 			walletId: WalletId,
 			options?: ConnectOptions,
+			automatic = false,
 		): Promise<void> => {
 			if (teardown.signal.aborted || !present.has(walletId))
 				return Promise.reject(abortedError(walletId, "connect"));
@@ -267,13 +290,30 @@ export const createInjectedWallets$ = <
 					walletId,
 					options?.signal,
 					(signal) => untilSettled(current.settled, walletId, signal),
-					() => connect(source, walletId, options),
+					() => connect(source, walletId, options, automatic),
 				);
 			if (options?.signal?.aborted)
 				return Promise.reject(abortedError(walletId, "connect"));
-			if (current?.status === "connecting")
+			if (current?.status === "connecting") {
+				if (current.silent && !automatic)
+					return queued.defer(
+						walletId,
+						options?.signal,
+						async (signal) => {
+							try {
+								await join(current, walletId, signal);
+								return false;
+							} catch (error) {
+								if (error instanceof AccessRevoked) return true;
+								throw error;
+							}
+						},
+						(retry) =>
+							retry ? connect(source, walletId, options) : Promise.resolve(),
+					);
 				return join(current, walletId, options?.signal);
-			return startConnect(source, walletId, options?.signal);
+			}
+			return startConnect(source, walletId, options?.signal, automatic);
 		};
 
 		const forgetAndDisconnect = async (
@@ -333,7 +373,7 @@ export const createInjectedWallets$ = <
 						const connection = connections.get(walletId);
 						const connected =
 							connection?.status === "connected" ? connection : undefined;
-						return adapter.buildWallet({
+						const wallet = adapter.buildWallet({
 							source,
 							walletId,
 							handle: connected?.handle,
@@ -349,6 +389,11 @@ export const createInjectedWallets$ = <
 							connect: (options) => connect(source, walletId, options),
 							disconnect: () => disconnect(source, walletId),
 						});
+						if (adapter.reconnect)
+							Object.defineProperty(wallet, reconnect, {
+								value: () => connect(source, walletId, undefined, true),
+							});
+						return wallet;
 					}),
 				),
 				distinctUntilChanged(walletsEqual),

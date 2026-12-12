@@ -77,7 +77,15 @@ const fireLoad = () => {
 };
 
 const injectTalisman = () => {
-	talisman = createFakePolkadotExtension({ name: "talisman" });
+	talisman = createFakePolkadotExtension({
+		name: "talisman",
+		accounts: [
+			{
+				address: "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+				type: "sr25519",
+			},
+		],
+	});
 };
 
 const firstSettledFrame = () => frames.find((f) => !f.isDiscovering);

@@ -25,6 +25,7 @@ import {
 	getSessionCaip10s,
 	type LiveWalletConnectWallet,
 } from "../platformAccounts";
+import { AccessRevoked } from "../reconnect";
 import type { WalletConnectWallet } from "../types";
 import type {
 	EthereumAccount,
@@ -85,7 +86,10 @@ const readChainId = (provider: EIP1193Provider) =>
 		),
 	);
 
-export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
+export const requestAccountsOnChain = async (
+	provider: EIP1193Provider,
+	automatic = false,
+) => {
 	lastReported.get(provider)?.release?.();
 	const reported: ReportedAccounts = { addresses: [], chainId: undefined };
 	let accountsChanged = false;
@@ -126,11 +130,22 @@ export const requestAccountsOnChain = async (provider: EIP1193Provider) => {
 	provider.on("disconnect", handleDisconnect);
 	provider.on("connect", handleConnect);
 	try {
-		const approved = await provider.request({ method: "eth_requestAccounts" });
-		if (!accountsChanged && approved.length) handleAccountsChanged(approved);
+		const approved = await provider.request({
+			method: automatic ? "eth_accounts" : "eth_requestAccounts",
+		});
+		if (automatic && !(accountsChanged ? reported.addresses : approved).length)
+			throw new AccessRevoked();
+		if (
+			!accountsChanged &&
+			approved.length &&
+			!(automatic && reported.recovery)
+		)
+			handleAccountsChanged(approved);
 		const read = chainEvents;
 		const hadAccounts = reported.addresses.length > 0;
 		const chainId = await readChainId(provider);
+		if (automatic && accountsChanged && !reported.addresses.length)
+			throw new AccessRevoked();
 		const recovery = reported.recovery;
 		if (read === chainEvents) {
 			if (!recovery) reported.chainId = chainId;

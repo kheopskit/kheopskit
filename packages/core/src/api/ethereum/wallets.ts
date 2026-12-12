@@ -47,7 +47,11 @@ export const getEthereumWallets$ = (store: KheopskitStore) =>
 	createInjectedWallets$<EIP6963ProviderDetail, EthereumInjectedWallet>(store, {
 		sources$: providersDetails$,
 		getWalletId: (pd) => getWalletId("ethereum", pd.info.rdns),
-		connect: (pd) => requestAccountsOnChain(pd.provider as EIP1193Provider),
+		reconnect: "silent",
+		connect: (pd, _, automatic) =>
+			requestAccountsOnChain(pd.provider as EIP1193Provider, automatic),
+		isAccessRevoked: (error) =>
+			(error as { code?: unknown } | null)?.code === 4100,
 		isUserRejection: isEip1193UserRejection,
 		// Drop the cached account observable so a later reconnect rebuilds it
 		// against the current provider, not a stale closure.

@@ -12,6 +12,7 @@ import {
 } from "rxjs";
 import { sortWallets } from "../utils/sortWallets";
 import { KheopskitError } from "./errors";
+import { reconnectWallet } from "./reconnect";
 import {
 	createReconnectPolicy,
 	reconnectAccepts,
@@ -91,7 +92,7 @@ export const getWallets$ = (
 
 		const reconnect = async (wallet: BaseWallet) => {
 			try {
-				await reconnectPolicy.attempt(wallet.id, () => wallet.connect());
+				await reconnectPolicy.attempt(wallet.id, () => reconnectWallet(wallet));
 			} catch (err) {
 				if (subscriber.closed) return;
 				if (err instanceof KheopskitError && err.code === "USER_REJECTED")

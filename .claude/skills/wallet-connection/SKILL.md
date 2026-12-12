@@ -18,10 +18,10 @@ description: TLA+ model of one injected wallet's connect, disconnect and auto-re
 
 ## Does a change touch the model?
 
-The model includes the disconnect fixes following **`a0342bd`** on main. List changes from that baseline, including the fixes themselves:
+The model includes the disconnect and automatic reconnect fixes following **`a0342bd`** on main. List changes from that baseline, including the fixes themselves:
 
 ```bash
-git log --oneline a0342bd..HEAD -- packages/core/src/api/injectedWallets.ts packages/core/src/api/deferredConnects.ts packages/core/src/api/wallets.ts packages/core/src/api/reconnectPolicy.ts packages/core/src/api/store.ts packages/core/src/api/kheopskit.ts packages/core/src/api/liveActions.ts packages/core/src/api/instance.ts packages/core/src/utils/createStore.ts packages/core/src/utils/createHydrationBuffer.ts
+git log --oneline a0342bd..HEAD -- packages/core/src/api/injectedWallets.ts packages/core/src/api/deferredConnects.ts packages/core/src/api/wallets.ts packages/core/src/api/reconnect.ts packages/core/src/api/reconnectPolicy.ts packages/core/src/api/store.ts packages/core/src/api/kheopskit.ts packages/core/src/api/liveActions.ts packages/core/src/api/instance.ts packages/core/src/utils/createStore.ts packages/core/src/utils/createHydrationBuffer.ts
 ```
 
 A change touches the model when it alters a function in this map. The model's `status` is the engine's `Connection` for the wallet: `"none"` is no map entry (`!current`), `"failed"` is a `disconnected` entry with an error, and the other values keep their code names.
@@ -30,12 +30,13 @@ The registry, the engine and the app can disagree briefly. `present` tracks regi
 
 | Code (under `packages/core/src/`) | Model |
 | --- | --- |
-| `api/injectedWallets.ts` `connect`, `join`, `startConnect`, `untilSettled` | `EngineConnect`, `Join`, `StartConnect`, `queued` calls woken in `Microtask` |
+| `api/injectedWallets.ts` `connect`, `join`, `startConnect`, `untilSettled` | `EngineConnect`, `JoinPending`, `Join`, `StartConnect`, `queued` and `retry` calls woken in `Microtask` |
 | `api/injectedWallets.ts` `disconnect`, `disconnectConnected`, `forgetAndDisconnect` | `Disconnect`, `FinishDisconnectOther`, `AskPlatformDisconnect`, `PlatformDisconnects`, `PlatformRefusesDisconnect` |
 | `api/injectedWallets.ts` `publishConnected`, the `startConnect` answer handlers, the abort listener, `Connecting.abort` | `PlatformGrants`, `PlatformRefuses`, `AbortAttempt`, `GuardedAbort`, `UserAbort` |
 | `api/injectedWallets.ts` `abortConnectsOfSourcesThatLeft`, teardown | `ExtensionLeaves`, `ExtensionJoins`, `RunEnds` |
-| `api/deferredConnects.ts` `defer`, `cancel` | `Cancel` marks earlier `ph` or `queued` calls done, even between a wake and its `Microtask`. Later calls get new entries. |
-| `api/wallets.ts` `settleOnUserCall`, `reconnect`, `subAutoReconnect` | `AppConnect`/`AppDisconnect` (policy settle), `AutoReconnectDue`, `AutoReconnect`, `autoCatch` in `Microtask` |
+| `api/deferredConnects.ts` `defer`, `cancel` | `Cancel` marks earlier `ph`, `queued` or `retry` calls done, even between a wake and its `Microtask`. Later calls get new entries. |
+| `api/wallets.ts` `settleOnUserCall`, `reconnect`, `subAutoReconnect` | `AppConnect`/`AppDisconnect` (policy settle), `AutoReconnectDue`, `AutoReconnect` |
+| `api/reconnect.ts` `forgetRevokedWallet`, `AccessRevoked` | `PlatformRefuses` forgets denied restores. A user waiting on a silent restore retries via `Microtask`. |
 | `api/reconnectPolicy.ts` `createReconnectPolicy`, `reconnectCandidates$` | `policySettled`, `candidate` (set at `RunStarts`, cleared by `Forget`) |
 | `api/store.ts` `rememberWallet`, `forgetWallet`; `utils/createStore.ts` `update` (emits synchronously) | `Remember`, `Forget`, and the `frame` pause for `ObserverConnects` and `ObserverDisconnects` only when `remembered` changes |
 | `api/kheopskit.ts` `deferToLive`, `whenLive`, `settleWithState`, `injectedDisconnects`, `debounceTime` and `latest`, plus `utils/createHydrationBuffer.ts` placeholders | `AppConnect` and `AppDisconnect` dispatch on `published`, `retained` supplies the placeholder disconnect, `Publish`, `HydrationEnds` |
@@ -47,11 +48,11 @@ The registry, the engine and the app can disagree briefly. `present` tracks regi
 .claude/skills/wallet-connection/scripts/check.sh
 ```
 
-It installs the pinned TLC 1.7.4 and Java (Temurin 25) with `mise` on first use, or uses `TLA2TOOLS` and `JAVA` when set. Expect `Model checking completed. No error has been found.` with 725,434 distinct states. A violation prints the invariant and the TLC action of each step.
+It installs the pinned TLC 1.7.4 and Java (Temurin 25) with `mise` on first use, or uses `TLA2TOOLS` and `JAVA` when set. Expect `Model checking completed. No error has been found.` with 913,183 distinct states. A violation prints the invariant and the TLC action of each step.
 
-`node .claude/skills/wallet-connection/scripts/mutants.mjs` checks nine deliberate regressions on copies of the spec. It isolates each disconnect race with one scenario switch enabled in a copy of `Findings.cfg` and runs five other mutations against the main config.
+`node .claude/skills/wallet-connection/scripts/mutants.mjs` checks ten deliberate regressions on copies of the spec. It isolates each disconnect race with one scenario switch enabled in a copy of `Findings.cfg` and runs six other mutations against the main config.
 
-`check.sh Findings.cfg` checks all four races together in one run (19,219 distinct states). `check.sh Chart.cfg` uses one platform connect and no registry changes (396 distinct states) to draw the flow.
+`check.sh Findings.cfg` checks all four races together in one run (22,931 distinct states). `check.sh Chart.cfg` uses one platform connect and no registry changes (382 distinct states) to draw the flow.
 
 `check.sh` also takes a config path anywhere, such as a copy with one property removed. TLC stops at the first property that breaks, so check the others on such a copy.
 

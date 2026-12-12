@@ -611,7 +611,7 @@ describe("waitForAccount on Ethereum, while the wallet lists no account", () => 
 		});
 	});
 
-	it("keeps waiting after a reload whose reconnect lists no account past hydrationTimeout, and resolves once the wallet lists it", async () => {
+	it("stops waiting after a silent reconnect finds no authorized account", async () => {
 		const wallet = cachedWalletOf(walletId, "Fake");
 		store.setCachedState([wallet], [cachedAccountOf(wallet, ETH_ADDRESS)]);
 		store.rememberWallet(walletId);
@@ -625,12 +625,12 @@ describe("waitForAccount on Ethereum, while the wallet lists no account", () => 
 
 		expect({ beforeListed, afterListed: settlement() }).toEqual({
 			beforeListed: {
-				settlement: "pending",
+				settlement: expect.stringContaining("rejected:ACCOUNT_UNAVAILABLE"),
 				isHydrating: false,
-				isConnected: true,
+				isConnected: false,
 				accounts: 0,
 			},
-			afterListed: "resolved",
+			afterListed: expect.stringContaining("rejected:ACCOUNT_UNAVAILABLE"),
 		});
 	});
 });

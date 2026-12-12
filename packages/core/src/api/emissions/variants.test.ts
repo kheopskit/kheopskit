@@ -196,7 +196,12 @@ const scenarios = <W extends FakeWallet>({
 			"a reload after a Disconnect All in the wallet": {
 				run: async () => {
 					const wallet = install();
-					return (await reload(wallet, wallet.disconnectAll)).shown;
+					return (
+						await reload(wallet, () => {
+							wallet.disconnectAll();
+							wallet.answerPrompts("refuse");
+						})
+					).shown;
 				},
 				shows: [`connecting: ${alice} (cached)`, "disconnected"],
 			},
@@ -211,25 +216,11 @@ const scenarios = <W extends FakeWallet>({
 	};
 };
 
-type ScenarioName = keyof ReturnType<typeof scenarios>["scenarios"];
-
-/** What kheopskit gets wrong today, for the listed variants, or every variant but the `except` ones. */
-type KnownGap = { issue: number } & (
-	| { variants: string[] }
-	| { except?: string[] }
-);
-
-const covers = (gap: KnownGap | undefined, variant: string) =>
-	!!gap &&
-	("variants" in gap
-		? gap.variants.includes(variant)
-		: !gap.except?.includes(variant));
-
 const describeVariants = <B extends object>(
 	platform: string,
 	variants: Variant<B>[],
 	scenariosOf: (behavior: B) => Record<string, Scenario>,
-	knownGaps: Partial<Record<ScenarioName, KnownGap>> = {},
+	canPrompt: (behavior: B) => boolean = () => false,
 ) =>
 	describe(`kheopskit$ shows ${platform} wallet the same, whatever the wallet does`, () => {
 		const [baseline] = variants;
@@ -238,36 +229,24 @@ const describeVariants = <B extends object>(
 			scenariosOf(baseline.behavior),
 		)) {
 			describe(`${scenario} shows ${shows.join(" → ")}`, () => {
-				const gap = knownGaps[scenario as ScenarioName];
 				for (const { variant, behavior } of variants) {
-					const known = covers(gap, variant);
-					const test = known ? it.fails : it;
-					test(known ? `${variant} (#${gap?.issue})` : variant, async () => {
-						const shown = await scenariosOf(behavior)[scenario]?.run();
-						expect(shown).toEqual(shows);
-					});
+					const prompts =
+						scenario === "a page load after a Disconnect All in the wallet" &&
+						canPrompt(behavior);
+					const test = prompts ? it.fails : it;
+					test(
+						prompts
+							? `${variant} (wallet prompts despite revocation)`
+							: variant,
+						async () => {
+							const shown = await scenariosOf(behavior)[scenario]?.run();
+							expect(shown).toEqual(shows);
+						},
+					);
 				}
 			});
 		}
 	});
-
-const REVOKED_RELOAD: KnownGap = { issue: 200 };
-
-const promptsWhenRevoked = (except: string[] = []): KnownGap => ({
-	issue: 198,
-	except,
-});
-
-const REVOKED_WITHOUT_PROMPT = {
-	polkadot: [
-		'revoked: "grants no account"',
-		'revoked: {"enableRejects":"No accounts are authorised to connect"}',
-	],
-	ethereum: [
-		'revoked: "answers no account"',
-		'revoked: {"code":4100,"message":"The requested account has not been authorized"}',
-	],
-};
 
 describeVariants(
 	"a Polkadot",
@@ -290,12 +269,7 @@ describeVariants(
 			alice: "Alice",
 			bob: "Bob",
 		}).scenarios,
-	{
-		"a reload after a Disconnect All in the wallet": REVOKED_RELOAD,
-		"a page load after a Disconnect All in the wallet": promptsWhenRevoked(
-			REVOKED_WITHOUT_PROMPT.polkadot,
-		),
-	},
+	(behavior) => behavior.revoked === "prompt",
 );
 
 const ethereumScenarios = (behavior: EthereumBehavior) => {
@@ -344,6 +318,7 @@ describeVariants(
 		],
 		revoked: [
 			"answers no account",
+			{ code: 4001, message: "Request rejected" },
 			{ code: 4100, message: "The requested account has not been authorized" },
 		],
 		disconnectAllEvents: [
@@ -365,12 +340,6 @@ describeVariants(
 		authorizesBeforeAccounts: [true],
 	}),
 	ethereumScenarios,
-	{
-		"a reload after a Disconnect All in the wallet": REVOKED_RELOAD,
-		"a page load after a Disconnect All in the wallet": promptsWhenRevoked(
-			REVOKED_WITHOUT_PROMPT.ethereum,
-		),
-	},
 );
 
 describeVariants(
@@ -382,6 +351,7 @@ describeVariants(
 		changeOnConnect: ["after resolving", "never"],
 		changeOnDisconnect: ["after resolving", "never"],
 		disconnectRevokes: [false],
+		silentRevocation: [{ message: "Unauthorized" }, "prompt"],
 	}),
 	(behavior) =>
 		scenarios({
@@ -390,10 +360,7 @@ describeVariants(
 			alice: "Alice",
 			bob: "Bob",
 		}).scenarios,
-	{
-		"a reload after a Disconnect All in the wallet": REVOKED_RELOAD,
-		"a page load after a Disconnect All in the wallet": promptsWhenRevoked(),
-	},
+	(behavior) => behavior.silentRevocation === "prompt",
 );
 
 describe("kheopskit$ shows each wallet the same with other wallets installed, whatever order their answers arrive in", () => {

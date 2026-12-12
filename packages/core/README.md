@@ -281,9 +281,8 @@ a wallet whose reconnect is still pending stays `connecting`. The timeout wins
 over a longer grace period, so an app that raises `hydrationGracePeriod` sets
 `hydrationTimeout` as well.
 
-- A wallet that reconnects without sharing any account with the site settles
-  as soon as it answers. Its cached accounts leave the list when hydration
-  ends.
+- A built-in wallet that returns no accounts on reload settles as
+  disconnected. Its cached accounts disappear in that same update.
 - A failed reconnect ends that wallet's wait.
 - A prompt the extension opens for a revoked site holds hydration until the
   user answers or `hydrationTimeout` elapses.
@@ -355,9 +354,23 @@ flashes from connected to disconnected. The cache records a connect 1 s after
 the state settles. After a quicker reload, the first frame shows the wallet as
 the previous cache had it, until its reconnect starts.
 
-A reconnect opens no connect prompt while the site stays authorised in the
-extension. When the authorisation was revoked, the extension prompts once. A
-refusal (`USER_REJECTED`) forgets the wallet, so the next load stays silent.
+On reload, Ethereum reads `eth_accounts` and Solana requests
+`standard:connect({ silent: true })`. If the check finds no access and the
+user has clicked Connect in the meantime, that click can open the normal
+prompt. A later Disconnect cancels the waiting click.
+
+A wallet can still prompt if it ignores Solana's `silent` option. Polkadot
+extensions expose only `enable(appName)`, which can prompt again when the
+site loses access. To skip automatic Polkadot connections, set
+`autoReconnect: (wallet) => wallet.platform !== "polkadot"`. Custom plugins
+control what their own `connect()` does on reload.
+
+When a built-in wallet returns no accounts or reports that access was
+denied, the wallet becomes `disconnected` without an error. Its cached
+accounts disappear in the same update and it is forgotten. A locked wallet
+that returns an empty list looks the same as a revoked site. Click Connect
+after unlocking to restore it.
+
 Any other failure sets `wallet.error` and ends automatic reconnect for that
 wallet in the current `kheopskit$` run. The wallet stays remembered and can
 reconnect automatically when a new run starts. A wallet that is not injected
@@ -375,8 +388,8 @@ Automatic reconnect also ends when the wallet disappears mid-attempt, and the
 wallet stays remembered for the next load.
 
 Every wallet carries `status` (`disconnected`, `connecting` or `connected`) and
-`error`. `isConnected` is `status === "connected"`. `error` is the last
-`connect()` or reconnect that the platform refused (`USER_REJECTED`) or failed
+`error`. `isConnected` is `status === "connected"`. `error` records a refused
+manual `connect()` (`USER_REJECTED`) or a failed connection attempt
 (`CONNECT_FAILED`, or `FEATURE_NOT_SUPPORTED` for a Wallet Standard wallet
 without `standard:connect`). The next attempt clears it, and so does a
 `disconnect()` on an injected wallet. An aborted attempt sets nothing. With

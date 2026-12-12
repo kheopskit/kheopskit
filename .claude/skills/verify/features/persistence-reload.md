@@ -1,12 +1,12 @@
 # Persistence and reload
 
-Kheopskit remembers discovered wallets, connected accounts, and which wallets to reconnect. After a reload, the Wallets and Accounts tables show the cached state from the very first painted frame. Connected wallets then auto-reconnect without a prompt, and the list neither flashes empty nor reorders. vite-react persists to `localStorage`. nextjs-react and tanstack-start persist to a cookie, so the server renders the same state.
+Kheopskit remembers discovered wallets, connected accounts, and which wallets to reconnect. After a reload, the Wallets and Accounts tables show the cached state from the very first painted frame. Authorised wallets then auto-reconnect, and the list neither flashes empty nor reorders. vite-react persists to `localStorage`. nextjs-react and tanstack-start persist to a cookie, so the server renders the same state.
 
 ## Sub-features
 
 - `persist-storage` writes `localStorage["kheopskit"]` = `{ remembered, cachedWallets, cachedAccounts }` on vite-react.
 - `persist-cookie` writes the `kheopskit` cookie in compact form `{ v, r, w, a }` on nextjs-react and tanstack-start (`localStorage` stays `null`).
-- `auto-reconnect` reconnects the wallets listed in `remembered` / `r` after a reload, without a user action. Once the cache has recorded the connect (1 s after the state settles), the row reads `Connecting…` (button disabled) from the first frame until the reconnect settles, then `Disconnect`. A reconnect the user refuses (`USER_REJECTED`) forgets the wallet. Any other failure keeps it remembered. A refused or failed reconnect shows its error under the wallet name. An aborted one shows none.
+- `auto-reconnect` reconnects the wallets listed in `remembered` / `r` after a reload, without a user action. Once the cache has recorded the connect (1 s after the state settles), the row reads `Connecting…` (button disabled) from the first frame until the reconnect settles, then `Disconnect`. When access is denied or no account is returned, the wallet is forgotten and its cached accounts disappear as the row returns to `Connect`. Other failures keep it remembered and show the error under the wallet name. An aborted one shows none.
 - `no-empty-flash` keeps the Wallets table from rendering with zero rows after a reload when wallets were cached.
 - `no-reorder` keeps the Accounts order (polkadot, ethereum, solana) in every frame while wallets reconnect.
 - `disconnect-forgets` removes a disconnected wallet from `remembered` / `r`, so it stays disconnected after a reload.

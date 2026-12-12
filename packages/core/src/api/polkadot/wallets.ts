@@ -10,6 +10,7 @@ import {
 } from "../../utils/WalletId";
 import { isRefusalMessage } from "../errors";
 import { createInjectedWallets$ } from "../injectedWallets";
+import { AccessRevoked } from "../reconnect";
 import type { KheopskitStore } from "../store";
 import type { KheopskitConfig } from "../types";
 import type {
@@ -116,13 +117,23 @@ export const getPolkadotWallets$ = (
 				distinctUntilChanged<WalletId[]>(isEqual),
 			),
 			getWalletId: (walletId) => walletId,
-			connect: (walletId) =>
-				connectExtension(
+			reconnect: "enable",
+			isAccessRevoked: (error) =>
+				error instanceof Error &&
+				/^(No (Talisman wallet )?accounts are authorised to connect( to .+)?|Site has not been authorised yet|Cancelled by user)$/.test(
+					error.message,
+				),
+			connect: async (walletId, _, automatic) => {
+				const injected = await connectExtension(
 					parseWalletId(walletId).identifier,
 					config.appName ||
 						config.walletConnect?.metadata.name ||
 						window.location.hostname,
-				),
+				);
+				if (automatic && latestAccounts.get(injected)?.length === 0)
+					throw new AccessRevoked();
+				return injected;
+			},
 			isUserRejection: isRefusalMessage,
 			buildWallet: ({
 				walletId,

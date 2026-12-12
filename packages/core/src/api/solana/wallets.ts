@@ -14,6 +14,7 @@ import {
 	KheopskitError,
 } from "../errors";
 import { createInjectedWallets$ } from "../injectedWallets";
+import { AccessRevoked } from "../reconnect";
 import type { KheopskitStore } from "../store";
 import { isSolanaChainId, type SolanaChainId } from "./chains";
 import type { SolanaInjectedWallet } from "./types";
@@ -88,7 +89,10 @@ export const getSolanaWallets$ = (store: KheopskitStore) =>
 	createInjectedWallets$<WalletStandardWallet, SolanaInjectedWallet>(store, {
 		sources$: walletStandardWallets$,
 		getWalletId: (wallet) => getWalletId("solana", wallet.name),
-		connect: async (wallet, walletId) => {
+		reconnect: "silent",
+		isAccessRevoked: (error) =>
+			(error as { message?: unknown } | null)?.message === "Unauthorized",
+		connect: async (wallet, walletId, automatic) => {
 			const feature = (wallet.features as Record<string, unknown>)[
 				"standard:connect"
 			] as ConnectApi | undefined;
@@ -99,8 +103,15 @@ export const getSolanaWallets$ = (store: KheopskitStore) =>
 					{ walletId },
 				);
 
-			const answer: { accounts?: unknown } | undefined =
-				await feature.connect();
+			const answer: { accounts?: unknown } | undefined = automatic
+				? await feature.connect({ silent: true })
+				: await feature.connect();
+			if (
+				automatic &&
+				Array.isArray(answer?.accounts) &&
+				!answer.accounts.length
+			)
+				throw new AccessRevoked();
 			if (
 				Array.isArray(answer?.accounts) &&
 				answer.accounts.length &&
