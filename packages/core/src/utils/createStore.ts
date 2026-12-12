@@ -10,13 +10,27 @@ export const createStore = <T>(
 	const read = (str: string | null) => normalize(parseData(str, defaultValue));
 	const syncsAcrossTabs =
 		typeof window !== "undefined" && storage.subscribe !== undefined;
-	const subject = new BehaviorSubject<T>(read(storage.getItem(key)));
+	let persisted = storage.getItem(key);
+	let pending: string | undefined;
+	const subject = new BehaviorSubject<T>(read(persisted));
 	let observers = 0;
 	let stopSync: (() => void) | undefined;
 
 	const latestValue = () => {
-		if (syncsAcrossTabs && observers === 0)
-			subject.next(read(storage.getItem(key)));
+		if (syncsAcrossTabs && (observers === 0 || pending !== undefined)) {
+			let value: string | null;
+			try {
+				value = storage.getItem(key);
+			} catch (error) {
+				if (pending !== undefined) return subject.getValue();
+				throw error;
+			}
+			if (pending === undefined || value !== persisted) {
+				pending = undefined;
+				persisted = value;
+				subject.next(read(value));
+			}
+		}
 		return subject.getValue();
 	};
 
@@ -24,7 +38,10 @@ export const createStore = <T>(
 		if (observers === 0 && syncsAcrossTabs) {
 			latestValue();
 			stopSync = storage.subscribe?.(key, (newValue) => {
-				subject.next(read(newValue));
+				persisted = newValue;
+				const isRetry = newValue === pending;
+				pending = undefined;
+				if (!isRetry) subject.next(read(newValue));
 			});
 		}
 		observers++;
@@ -36,13 +53,32 @@ export const createStore = <T>(
 		};
 	});
 
+	const persist = (value: string) => {
+		try {
+			storage.setItem(key, value);
+		} catch {
+			pending = value;
+			return;
+		}
+		pending = undefined;
+		persisted = value;
+		if (syncsAcrossTabs) {
+			try {
+				persisted = storage.getItem(key);
+			} catch {}
+		}
+	};
+
 	const update = (val: T) => {
-		persistBestEffort(key, val, storage);
+		persist(JSON.stringify(val));
 		subject.next(val);
 	};
 
 	return {
 		observable,
+		retryPendingWrite: () => {
+			if (pending !== undefined) persist(pending);
+		},
 		set: (val: T) => update(val),
 		mutate: (transform: (prev: T) => T) => update(transform(latestValue())),
 		get: () => structuredClone(latestValue()),
@@ -57,15 +93,4 @@ const parseData = <T>(str: string | null, defaultValue: T): T => {
 		// invalid data
 	}
 	return defaultValue;
-};
-
-const persistBestEffort = <T>(
-	key: string,
-	val: T,
-	storage: SyncableStorage,
-) => {
-	const str = JSON.stringify(val);
-	try {
-		storage.setItem(key, str);
-	} catch {}
 };

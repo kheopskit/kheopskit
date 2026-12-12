@@ -104,7 +104,7 @@ export const createKheopskitStore = (
 
 	const rememberWallet = (walletId: WalletId) => {
 		parseWalletId(walletId); // validate walletId
-		if (isRemembered(walletId)) return;
+		if (isRemembered(walletId)) return store.retryPendingWrite();
 		store.mutate((prev) => ({
 			...prev,
 			remembered: uniq((prev.remembered ?? []).concat(walletId)),
@@ -112,7 +112,7 @@ export const createKheopskitStore = (
 	};
 
 	const forgetWallet = (walletId: WalletId) => {
-		if (!isRemembered(walletId)) return;
+		if (!isRemembered(walletId)) return store.retryPendingWrite();
 		store.mutate((prev) => ({
 			...prev,
 			remembered: uniq((prev.remembered ?? []).filter((id) => id !== walletId)),
