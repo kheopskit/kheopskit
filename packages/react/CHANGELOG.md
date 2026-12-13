@@ -1,5 +1,17 @@
 # @kheopskit/react
 
+## 7.0.0
+
+### Major Changes
+
+- [#253](https://github.com/kheopskit/kheopskit/pull/253) [`48fe7ce`](https://github.com/kheopskit/kheopskit/commit/48fe7ceae46b95fcdacad00199b64d6c4067965d) Thanks [@0xKheops](https://github.com/0xKheops)! - WalletConnect now uses Universal Provider. Install `@walletconnect/universal-provider`, pass CAIP-2 networks and mount `WalletConnectDialog` or handle pairing yourself. See `packages/core/MIGRATING_TO_V7.md` for the replacement APIs.
+
+### Patch Changes
+
+- [#255](https://github.com/kheopskit/kheopskit/pull/255) [`18ff7c3`](https://github.com/kheopskit/kheopskit/commit/18ff7c31b20452e79b7d30d90ef344f0da8f344a) Thanks [@0xKheops](https://github.com/0xKheops)! - The setup guides now link to the [WalletConnect Dashboard](https://dashboard.walletconnect.com) to get a project ID.
+- Updated dependencies [[`18ff7c3`](https://github.com/kheopskit/kheopskit/commit/18ff7c31b20452e79b7d30d90ef344f0da8f344a), [`48fe7ce`](https://github.com/kheopskit/kheopskit/commit/48fe7ceae46b95fcdacad00199b64d6c4067965d)]:
+  - @kheopskit/core@7.0.0
+
 ## 6.0.6
 
 ### Patch Changes
