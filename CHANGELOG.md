@@ -1,5 +1,16 @@
 # kheopskit
 
+## 7.0.1
+
+### Patch Changes
+
+- [#258](https://github.com/kheopskit/kheopskit/pull/258) [`f702fc7`](https://github.com/kheopskit/kheopskit/commit/f702fc744d6536f35bbc9f71f46aed43f86a046f) Thanks [@0xKheops](https://github.com/0xKheops)! - Focus the WalletConnect title when the dialog opens so Safari only highlights Close when you navigate to it.
+
+- [#256](https://github.com/kheopskit/kheopskit/pull/256) [`3c925a3`](https://github.com/kheopskit/kheopskit/commit/3c925a32e773746c85ef6994fc0695e99d60ab53) Thanks [@0xKheops](https://github.com/0xKheops)! - The v7 migration guide now shows how to switch Ethereum networks, track WalletConnect permissions and pair from a modal drawer.
+- Updated dependencies [[`f702fc7`](https://github.com/kheopskit/kheopskit/commit/f702fc744d6536f35bbc9f71f46aed43f86a046f), [`3c925a3`](https://github.com/kheopskit/kheopskit/commit/3c925a32e773746c85ef6994fc0695e99d60ab53)]:
+  - @kheopskit/core@7.0.1
+  - @kheopskit/react@7.0.1
+
 ## 7.0.0
 
 ### Major Changes
