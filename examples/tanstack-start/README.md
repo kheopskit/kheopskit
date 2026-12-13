@@ -20,7 +20,7 @@ This example demonstrates how to use [Kheopskit](https://github.com/kheopskit/kh
 pnpm install
 ```
 
-2. Copy the environment file and add your WalletConnect Project ID:
+2. To enable WalletConnect, copy the environment file. Then create or open a project in the [WalletConnect Dashboard](https://dashboard.walletconnect.com) and set `VITE_WALLET_CONNECT_PROJECT_ID` in `.env` to its project ID.
 
 ```bash
 cp .env.example .env

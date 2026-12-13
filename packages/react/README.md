@@ -37,6 +37,9 @@ pnpm add @walletconnect/universal-provider                       # WalletConnect
 ```
 
 Only apps that import the WalletConnect plugin bundle the provider.
+
+Create or open a project in the [WalletConnect Dashboard](https://dashboard.walletconnect.com)
+and copy its project ID into `projectId` below.
 Mount the pairing dialog once inside the provider.
 
 ```tsx
