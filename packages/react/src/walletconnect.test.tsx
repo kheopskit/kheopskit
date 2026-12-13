@@ -27,18 +27,24 @@ it("renders a pending pairing and routes cancel and retry to the current request
 	if (!dialog) throw Error("No dialog");
 	dialog.showModal = () => {
 		dialog.open = true;
+		dialog.querySelector<HTMLElement>("[tabindex], button, a[href]")?.focus();
 	};
 	dialog.close = () => {
 		dialog.open = false;
 	};
 	expect(screen.queryByRole("dialog")).toBeNull();
 	act(() => pairing$.next({ status: "connecting", cancel }));
+	const heading = screen.getByRole("heading", { name: "WalletConnect" });
+	expect(heading).toHaveFocus();
+	expect(heading).toHaveAttribute("tabindex", "-1");
 	expect(screen.getByRole("status", { name: "Preparing code" })).toBeTruthy();
 	expect(
 		screen.getByRole("button", { name: "Copy link" }).hasAttribute("disabled"),
 	).toBe(true);
-	expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
+	const close = screen.getByRole("button", { name: "Close" });
+	close.focus();
 	act(() => pairing$.next({ status: "pending", uri: "wc:test@2", cancel }));
+	expect(close).toHaveFocus();
 	expect(
 		screen.getByRole("dialog").querySelector("a")?.getAttribute("href"),
 	).toBe("wc:test@2");
@@ -52,6 +58,7 @@ it("renders a pending pairing and routes cancel and retry to the current request
 	act(() =>
 		pairing$.next({ status: "error", reason: "expired", retry, cancel }),
 	);
+	expect(screen.getByRole("heading", { name: "WalletConnect" })).toHaveFocus();
 	fireEvent.click(screen.getByText("New code"));
 	expect(retry).toHaveBeenCalledOnce();
 	fireEvent.click(dialog);

@@ -27,7 +27,7 @@ const styles = `
 	--space:1.5rem; position:relative; display:flex; flex-direction:column; gap:1rem;
 	padding:var(--space); box-sizing:border-box;
 }
-.kheopskit-wc h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0 }
+.kheopskit-wc h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
 .kheopskit-wc p { margin:0 }
 .kheopskit-wc .code {
 	display:grid; place-items:center; width:min(100%,16rem); aspect-ratio:1; margin-inline:auto;
@@ -178,7 +178,7 @@ export const WalletConnectDialog = ({
 			{pairing && (
 				<section>
 					<style>{styles}</style>
-					<h2>WalletConnect</h2>
+					<h2 tabIndex={-1}>WalletConnect</h2>
 					<button
 						className="close"
 						type="button"
