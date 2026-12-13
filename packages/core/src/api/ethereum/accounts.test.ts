@@ -685,6 +685,55 @@ describe("Ethereum chain ID tracking", () => {
 			await expect(stale.checking).rejects.toBeInstanceOf(AccessRevoked);
 		});
 
+		it.each(["granted", "revoked", "pending", "denied"])(
+			"ignores a %s permission check interrupted by a second reconnect",
+			async (stale) => {
+				const provider = createMockProvider();
+				const wallet = createMockInjectedWallet(provider);
+				if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+				const reconnect = () => {
+					provider._emit("disconnect");
+					provider._emit("connect", { chainId: "0x1" });
+				};
+				provider.request
+					.mockImplementationOnce(() => new Promise(() => {}))
+					.mockImplementationOnce(async () => {
+						reconnect();
+						if (stale === "pending") return new Promise(() => {});
+						if (stale === "denied")
+							throw Object.assign(new Error(), { code: 4100 });
+						return stale === "granted" ? [MOCK_ADDRESS] : [];
+					})
+					.mockResolvedValueOnce(stale === "granted" ? [] : [MOCK_ADDRESS])
+					.mockResolvedValue("0x1");
+				const { requestAccountsOnChain } = await importAccounts();
+				const checking = requestAccountsOnChain(wallet.provider, true);
+				reconnect();
+				if (stale === "granted")
+					await expect(checking).rejects.toBeInstanceOf(AccessRevoked);
+				else await expect(checking).resolves.toBeUndefined();
+				expect(provider.request).toHaveBeenNthCalledWith(3, {
+					method: "eth_accounts",
+				});
+			},
+		);
+
+		it("ends an unstable permission check without treating it as revocation", async () => {
+			const provider = createMockProvider();
+			const wallet = createMockInjectedWallet(provider);
+			if (wallet.isPlaceholder) throw new Error("Expected a live provider");
+			provider.request.mockImplementation(async () => {
+				provider._emit("connect", { chainId: "0x1" });
+				return [];
+			});
+			const { requestAccountsOnChain } = await importAccounts();
+			await expect(
+				requestAccountsOnChain(wallet.provider, true),
+			).rejects.toThrow(/kept reconnecting/);
+			expect(provider.request).toHaveBeenCalledTimes(3);
+			expect(provider._listenerCount("connect")).toBe(0);
+		});
+
 		it("forgets on an empty answer without reading again once the provider disconnected", async () => {
 			const { provider, checking } = await checkWith(
 				["connect", "disconnect"],

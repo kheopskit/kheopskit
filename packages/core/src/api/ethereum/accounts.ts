@@ -75,6 +75,13 @@ type ReportedAccounts = {
 const lastReported = new WeakMap<EIP1193Provider, ReportedAccounts>();
 
 const CHAIN_ANSWER_TIMEOUT_MS = 2_000;
+const MAX_PERMISSION_READS = 3;
+
+const readPermissions = (provider: EIP1193Provider) =>
+	provider.request({ method: "eth_accounts" }).then(
+		(addresses) => ({ addresses }),
+		(error: unknown) => ({ error }),
+	);
 
 const readChainId = (provider: EIP1193Provider) =>
 	firstValueFrom(
@@ -94,6 +101,7 @@ export const requestAccountsOnChain = async (
 	const reported: ReportedAccounts = { addresses: [], chainId: undefined };
 	let accountsChanged = false;
 	let reconnected = false;
+	let connectEvents = 0;
 	let wakeOnConnect: (() => void) | undefined;
 	let chainEvents = 0;
 	const handleAccountsChanged = (addresses: string[]) => {
@@ -110,6 +118,7 @@ export const requestAccountsOnChain = async (
 	};
 	const handleConnect = (info: { chainId?: unknown }) => {
 		reconnected = true;
+		connectEvents++;
 		wakeOnConnect?.();
 		if (!reported.recovery) return;
 		reported.recovery.needsAccounts = !reported.addresses.length;
@@ -137,16 +146,31 @@ export const requestAccountsOnChain = async (
 	try {
 		let approved: string[];
 		if (automatic) {
-			const connected = new Promise<void>((resolve) => {
-				wakeOnConnect = resolve;
-			});
-			const initial = provider.request({ method: "eth_accounts" });
-			const answer = await Promise.race([initial, connected]);
-			wakeOnConnect = undefined;
-			if (accountsChanged) approved = reported.addresses;
-			else if (reconnected)
-				approved = await provider.request({ method: "eth_accounts" });
-			else approved = answer ?? (await initial);
+			let reads = 0;
+			let pending: ReturnType<typeof readPermissions> | undefined;
+			for (;;) {
+				const before = connectEvents;
+				const connected = new Promise<void>((resolve) => {
+					wakeOnConnect = resolve;
+				});
+				if (!pending) {
+					if (++reads > MAX_PERMISSION_READS)
+						throw new Error(
+							"Ethereum provider kept reconnecting during permission check",
+						);
+					pending = readPermissions(provider);
+				}
+				const answer = await Promise.race([connected, pending]);
+				wakeOnConnect = undefined;
+				if (!accountsChanged && reconnected && before !== connectEvents) {
+					pending = undefined;
+					continue;
+				}
+				if (answer && "error" in answer) throw answer.error;
+				if (!answer && !accountsChanged) continue;
+				approved = answer?.addresses ?? reported.addresses;
+				break;
+			}
 		} else {
 			approved = await provider.request({ method: "eth_requestAccounts" });
 		}
