@@ -32,12 +32,21 @@ it("renders a pending pairing and routes cancel and retry to the current request
 		dialog.open = false;
 	};
 	expect(screen.queryByRole("dialog")).toBeNull();
+	act(() => pairing$.next({ status: "connecting", cancel }));
+	expect(screen.getByRole("status", { name: "Preparing code" })).toBeTruthy();
+	expect(
+		screen.getByRole("button", { name: "Copy link" }).hasAttribute("disabled"),
+	).toBe(true);
+	expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
 	act(() => pairing$.next({ status: "pending", uri: "wc:test@2", cancel }));
 	expect(
 		screen.getByRole("dialog").querySelector("a")?.getAttribute("href"),
 	).toBe("wc:test@2");
 	await screen.findByTitle("WalletConnect pairing code");
-	fireEvent.click(screen.getByText("Cancel"));
+	expect(screen.queryByText("Waiting for approval")).toBeNull();
+	fireEvent.click(screen.getByText("WalletConnect"));
+	expect(cancel).not.toHaveBeenCalled();
+	fireEvent.click(screen.getByRole("button", { name: "Close" }));
 	expect(cancel).toHaveBeenCalledOnce();
 	expect(screen.queryByRole("dialog")).toBeNull();
 	act(() =>
@@ -45,7 +54,8 @@ it("renders a pending pairing and routes cancel and retry to the current request
 	);
 	fireEvent.click(screen.getByText("New code"));
 	expect(retry).toHaveBeenCalledOnce();
-	act(() => pairing$.next(null));
+	fireEvent.click(dialog);
+	expect(cancel).toHaveBeenCalledTimes(2);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	unmount();
 	expect(pairing$.observed).toBe(false);

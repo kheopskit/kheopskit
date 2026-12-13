@@ -19,14 +19,35 @@ const styles = `
 	color-scheme:light dark; color:var(--kk-wc-text, CanvasText);
 	background:var(--kk-wc-background,Canvas); border:1px solid color-mix(in srgb,currentColor 15%,transparent);
 	width:min(92vw,22rem); max-height:92dvh; overflow:auto; box-sizing:border-box;
-	margin:auto; padding:1.5rem; border-radius:1rem; text-align:center; pointer-events:auto;
+	margin:auto; padding:0; border-radius:1rem; text-align:center; pointer-events:auto;
 	font:normal .9rem/1.45 system-ui,sans-serif;
 }
 .kheopskit-wc::backdrop { background:rgb(0 0 0 / 65%) }
-.kheopskit-wc section { display:flex; flex-direction:column; gap:1rem }
+.kheopskit-wc section {
+	--space:1.5rem; position:relative; display:flex; flex-direction:column; gap:1rem;
+	padding:var(--space); box-sizing:border-box;
+}
 .kheopskit-wc h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0 }
 .kheopskit-wc p { margin:0 }
-.kheopskit-wc svg { width:min(100%,16rem); height:auto; margin:auto; border-radius:.75rem }
+.kheopskit-wc .code {
+	display:grid; place-items:center; width:min(100%,16rem); aspect-ratio:1; margin-inline:auto;
+	background:white; border-radius:.75rem; overflow:hidden;
+}
+.kheopskit-wc .code svg { display:block; width:100%; height:100% }
+.kheopskit-wc .loading::after {
+	content:""; width:1.75rem; aspect-ratio:1; border-radius:50%;
+	border:3px solid #e2e8f0; border-top-color:var(--kk-wc-accent,#165bcc);
+}
+@media (prefers-reduced-motion:no-preference) {
+	.kheopskit-wc .loading::after { animation:kk-wc-spin .8s linear infinite }
+}
+@keyframes kk-wc-spin { to { transform:rotate(1turn) } }
+.kheopskit-wc .code[role=alert] { background:transparent }
+.kheopskit-wc .reserved { visibility:hidden }
+.kheopskit-wc :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
+@media (max-height:680px) {
+	.kheopskit-wc section { --space:1rem; gap:.625rem }
+}
 .kheopskit-wc :is(button,a) {
 	display:block; box-sizing:border-box; border-radius:.5rem; cursor:pointer; padding:.625rem;
 	background:none; color:inherit; font:inherit; font-weight:500; text-decoration:none;
@@ -34,18 +55,30 @@ const styles = `
 }
 .kheopskit-wc :is(button,a):hover { background:color-mix(in srgb,currentColor 10%,transparent) }
 .kheopskit-wc :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
-.kheopskit-wc button:last-child { border-color:transparent }
-.kheopskit-wc a, .kheopskit-wc .touch { display:none }
+.kheopskit-wc button.close {
+	position:absolute; top:calc(var(--space) - .375rem); right:.625rem;
+	display:grid; place-items:center; width:2.5rem; height:2.5rem;
+	padding:0; border:0; border-radius:50%;
+}
+.kheopskit-wc a, .kheopskit-wc .touch, .kheopskit-wc button.touch { display:none }
 @media (pointer:coarse) {
 	.kheopskit-wc .scan { display:none }
 	.kheopskit-wc .touch { display:inline }
+	.kheopskit-wc button.touch { display:block }
 	.kheopskit-wc a { display:block; background:var(--kk-wc-accent,#165bcc); color:white }
 }
 `;
 
-const PairingLink = ({ uri }: { uri: string }) => {
+const LoadingCode = () => (
+	<div className="code loading" role="status" aria-label="Preparing code" />
+);
+
+const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
+	const uri = pairing.status === "pending" ? pairing.uri : undefined;
+	const error = pairing.status === "error" ? pairing : undefined;
 	const [label, setLabel] = useState("Copy link");
 	const copy = async () => {
+		if (!uri) return;
 		try {
 			await navigator.clipboard.writeText(uri);
 			setLabel("Copied");
@@ -55,23 +88,49 @@ const PairingLink = ({ uri }: { uri: string }) => {
 	};
 	return (
 		<>
-			<p>
+			<p className={error && "reserved"}>
 				<span className="scan">Scan this code with your mobile wallet.</span>
 				<span className="touch">
 					Open your wallet or paste the link into its WalletConnect scanner.
 				</span>
 			</p>
-			<Suspense fallback={<p>Preparing code…</p>}>
-				<QR
-					value={uri}
-					size={256}
-					marginSize={4}
-					title="WalletConnect pairing code"
-				/>
-			</Suspense>
-			<p role="status">Waiting for approval</p>
-			<a href={uri}>Open wallet</a>
-			<button type="button" onClick={copy} aria-live="polite">
+			{error ? (
+				<>
+					<div className="code" role="alert">
+						{messages[error.reason]}
+					</div>
+					<button type="button" onClick={error.retry}>
+						{error.reason === "expired" ? "New code" : "Try again"}
+					</button>
+				</>
+			) : (
+				<>
+					{uri ? (
+						<Suspense fallback={<LoadingCode />}>
+							<div className="code">
+								<QR
+									value={uri}
+									size={256}
+									marginSize={4}
+									title="WalletConnect pairing code"
+								/>
+							</div>
+						</Suspense>
+					) : (
+						<LoadingCode />
+					)}
+					<a href={uri} aria-disabled={!uri}>
+						Open wallet
+					</a>
+				</>
+			)}
+			<button
+				type="button"
+				className={error && "touch"}
+				disabled={!uri}
+				onClick={copy}
+				aria-live="polite"
+			>
 				{label}
 			</button>
 		</>
@@ -96,8 +155,17 @@ export const WalletConnectDialog = ({
 	}, [source]);
 	useEffect(() => {
 		const element = dialog.current;
-		if (pairing && !element?.open) element?.showModal();
-		else if (!pairing && element?.open) element.close();
+		if (!element) return;
+		if (!pairing) {
+			if (element.open) element.close();
+			return;
+		}
+		if (!element.open) element.showModal();
+		const dismissBackdrop = (event: MouseEvent) => {
+			if (event.target === element) pairing.cancel();
+		};
+		element.addEventListener("click", dismissBackdrop);
+		return () => element.removeEventListener("click", dismissBackdrop);
 	}, [pairing]);
 	if (!source) return null;
 	return (
@@ -111,21 +179,29 @@ export const WalletConnectDialog = ({
 				<section>
 					<style>{styles}</style>
 					<h2>WalletConnect</h2>
-					{pairing.status === "error" ? (
-						<>
-							<p role="alert">{messages[pairing.reason]}</p>
-							<button type="button" onClick={pairing.retry}>
-								{pairing.reason === "expired" ? "New code" : "Try again"}
-							</button>
-						</>
-					) : pairing.status === "pending" ? (
-						<PairingLink key={pairing.uri} uri={pairing.uri} />
-					) : (
-						<p role="status">Contacting WalletConnect…</p>
-					)}
-					<button type="button" onClick={pairing.cancel}>
-						Cancel
+					<button
+						className="close"
+						type="button"
+						aria-label="Close"
+						onClick={pairing.cancel}
+					>
+						<svg
+							aria-hidden="true"
+							width="20"
+							height="20"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							strokeWidth="2"
+							strokeLinecap="round"
+						>
+							<path d="M6 6l12 12M18 6 6 18" />
+						</svg>
 					</button>
+					<PairingContent
+						key={pairing.status === "pending" ? pairing.uri : pairing.status}
+						pairing={pairing}
+					/>
 				</section>
 			)}
 		</dialog>
