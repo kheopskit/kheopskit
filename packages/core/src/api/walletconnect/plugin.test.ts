@@ -52,6 +52,7 @@ vi.mock("@walletconnect/universal-provider", () => ({
 const createProvider = (initial?: Session) => {
 	const provider = Object.assign(new EventEmitter(), {
 		session: initial,
+		namespaces: initial?.namespaces,
 		client: {
 			request: vi.fn(),
 			session: { keys: [] as string[] },
@@ -218,9 +219,20 @@ describe("WalletConnect", () => {
 		await wallet().disconnect();
 		expect(wallet().status).toBe("disconnected");
 		expect(provider.session).toBeUndefined();
+		expect(provider.namespaces).toBeUndefined();
 		provider.connect.mockRejectedValueOnce({ code: 5100 });
 		await wallet().connect();
 		expect(provider.connect).toHaveBeenCalledOnce();
+	});
+	it("keeps the approvals when disconnect fails for a live session", async () => {
+		const live = session();
+		const { provider, wallet } = await observe(live);
+		provider.client.session.keys.push(live.topic);
+		provider.disconnect.mockRejectedValueOnce(new Error("Offline"));
+		await expect(wallet().disconnect()).rejects.toThrow("Offline");
+		expect(provider.session).toBe(live);
+		expect(provider.namespaces).toBe(live.namespaces);
+		expect(wallet().status).toBe("connected");
 	});
 	it("explains unsupported chains instead of blaming the network", async () => {
 		const { provider, wallet, pairing } = await observe();

@@ -28,7 +28,10 @@ export const disconnectSession = async (provider: UniversalProvider) => {
 		await provider.disconnect();
 	} catch (error) {
 		if (provider.client.session.keys.includes(topic)) throw error;
-		if (provider.session?.topic === topic) provider.session = undefined;
+		if (provider.session?.topic === topic) {
+			provider.session = undefined;
+			provider.namespaces = undefined;
+		}
 	}
 };
 
