@@ -17,11 +17,11 @@ import {
 import { kheopskitRun$ } from "./kheopskit";
 import { createKheopskitStore } from "./store";
 import type {
-	AppKitInstance,
 	BaseWallet,
 	KheopskitConfig,
 	KheopskitPlatform,
 	WalletConnectPlugin,
+	WalletConnectProvider,
 	WalletConnectWallet,
 } from "./types";
 import { getWallets$ } from "./wallets";
@@ -557,7 +557,8 @@ describe("getWallets$ WalletConnect connector", () => {
 		id: "walletconnect" as WalletId,
 		type: "walletconnect",
 		platforms: [],
-		appKit: {} as AppKitInstance,
+		provider: {} as WalletConnectProvider,
+		networks: [],
 		name: "A WalletConnect wallet",
 		icon: "",
 		status: "disconnected",

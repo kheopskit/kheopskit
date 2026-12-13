@@ -29,23 +29,23 @@ const RULES = {
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",
-		"@reown/appkit",
+		"@walletconnect/universal-provider",
 	],
 	polkadot: [
 		"viem",
 		"mipd",
 		"@solana/kit",
 		"@wallet-standard/app",
-		"@reown/appkit",
+		"@walletconnect/universal-provider",
 	],
 	ethereum: [
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",
-		"@reown/appkit",
+		"@walletconnect/universal-provider",
 	],
-	solana: ["viem", "mipd", "polkadot-api", "@reown/appkit"],
-	internal: ["@reown/appkit"],
+	solana: ["viem", "mipd", "polkadot-api", "@walletconnect/universal-provider"],
+	internal: ["@walletconnect/universal-provider"],
 	walletconnect: [
 		"viem",
 		"mipd",
@@ -59,7 +59,7 @@ const RULES = {
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",
-		"@reown/appkit",
+		"@walletconnect/universal-provider",
 	],
 };
 

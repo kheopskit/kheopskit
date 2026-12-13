@@ -261,25 +261,19 @@ export const getCaip10Addresses = (caip10s: string[]): string[] => [
  * unless the session carries the platform's namespace, then a cached
  * observable that rebuilds the account list from the session on
  * `session_update` / `accountsChanged`.
- *
- * AppKit's `getAccount(namespace).allAccounts` is always empty for namespaces
- * without a native AppKit adapter — the WalletConnect session is the source of
- * truth, hence the session-driven rebuild.
  */
 export const getWalletConnectSessionAccounts$ = <
 	TAccount extends BaseWalletAccount,
 >(options: {
 	wallet: LiveWalletConnectWallet;
 	platform: WalletPlatform;
-	/** WalletConnect namespace, e.g. "polkadot" | "solana" | "eip155". */
-	namespace: string;
 	/** Cache key for {@link getCachedObservable$} — must be reconnect-safe. */
 	cacheKey: string;
 	/** Build the account list from the live session. */
 	buildAccounts: (provider: WalletConnectProvider) => TAccount[];
 }): Observable<TAccount[]> => {
-	const { wallet, platform, namespace, cacheKey, buildAccounts } = options;
-	const provider = wallet.appKit.getProvider(namespace);
+	const { wallet, platform, cacheKey, buildAccounts } = options;
+	const { provider } = wallet;
 
 	if (!wallet.platforms.includes(platform) || !provider?.session) return of([]);
 

@@ -66,7 +66,7 @@ describe("SSR safety", () => {
 		const plugin = walletConnect({
 			projectId: "test",
 			metadata: { name: "Test", description: "", url: "", icons: [] },
-			networks: [{}],
+			networks: [{ caipNetworkId: "eip155:1" }],
 		});
 
 		const wallet = await firstValueFrom(

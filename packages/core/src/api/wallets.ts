@@ -64,7 +64,7 @@ export const getWallets$ = (
 
 		// The single, platform-less WalletConnect connector is appended here (not
 		// emitted per platform). It sorts last (see sortWallets). Platform wallets
-		// are listed without waiting for AppKit to load.
+		// are listed without waiting for Universal Provider to load.
 		const unsortedWallets$: Observable<(BaseWallet | WalletConnectWallet)[]> =
 			walletConnect$
 				? combineLatest([

@@ -2,7 +2,7 @@
 
 React bindings for [Kheopskit](https://github.com/kheopskit/kheopskit). They
 list wallets and accounts across Polkadot, Ethereum and Solana, with injected wallets
-and WalletConnect (Reown AppKit).
+and WalletConnect.
 
 The framework-agnostic core lives in
 [`@kheopskit/core`](https://www.npmjs.com/package/@kheopskit/core).
@@ -20,6 +20,8 @@ https://github.com/kheopskit/kheopskit
 > The [core README](https://github.com/kheopskit/kheopskit/blob/main/packages/core/README.md#wallet-lifecycle)
 > explains the wallet lifecycle that `useWallets()` reflects.
 
+> **Upgrading from v6?** Follow the [WalletConnect migration guide](https://github.com/kheopskit/kheopskit/blob/main/packages/core/MIGRATING_TO_V7.md).
+
 ## Install
 
 `rxjs` is always required. Every platform SDK (and WalletConnect) is an
@@ -31,35 +33,37 @@ pnpm add @kheopskit/core @kheopskit/react rxjs
 pnpm add polkadot-api                                            # Polkadot
 pnpm add viem mipd                                               # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
-pnpm add @reown/appkit                                           # WalletConnect (optional)
+pnpm add @walletconnect/universal-provider                                           # WalletConnect (optional)
 ```
 
-WalletConnect is a plugin from `@kheopskit/core/walletconnect`; only a dapp that
-imports it bundles AppKit:
+Only apps that import the WalletConnect plugin bundle the provider.
+Mount the pairing dialog once inside the provider.
 
-```ts
+```tsx
 import { createKheopskit } from "@kheopskit/react";
 import { polkadot } from "@kheopskit/core/polkadot";
 import { walletConnect } from "@kheopskit/core/walletconnect";
-import { defineChain } from "@reown/appkit/networks";
+import { WalletConnectDialog } from "@kheopskit/react/walletconnect";
 
-const polkadotNetwork = defineChain({
-  id: "91b171bb158e2d3848fa23a9f1c25182",
-  name: "Polkadot",
-  nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
-  rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
-  chainNamespace: "polkadot",
-  caipNetworkId: "polkadot:91b171bb158e2d3848fa23a9f1c25182",
+const connector = walletConnect({
+  projectId: "<your WalletConnect project ID>",
+  metadata: { name: "My Dapp", description: "", url: "https://my.dapp", icons: [] },
+  networks: [{ caipNetworkId: "polkadot:91b171bb158e2d3848fa23a9f1c25182" }],
 });
 
 export const { KheopskitProvider, useWallets, useAccounts } = createKheopskit({
   platforms: [polkadot()],
-  walletConnect: walletConnect({
-    projectId: "<your Reown project id>",
-    metadata: { name: "My Dapp", description: "", url: "https://my.dapp", icons: [] },
-    networks: [polkadotNetwork],
-  }),
+  walletConnect: connector,
 });
+
+export function App() {
+  return (
+    <KheopskitProvider>
+      <WalletConnectDialog />
+      <WalletList />
+    </KheopskitProvider>
+  );
+}
 ```
 
 ## Usage

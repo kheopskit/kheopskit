@@ -20,7 +20,6 @@ import { createPlatformAccounts$ } from "./platformAccounts";
 import { polkadot } from "./polkadot/plugin";
 import { createKheopskitStore } from "./store";
 import {
-	type AppKitInstance,
 	type BaseWalletAccount,
 	type CachedAccount,
 	isWalletConnectWallet,
@@ -28,6 +27,7 @@ import {
 	type KheopskitPlatform,
 	type KheopskitState,
 	type WalletConnectPlugin,
+	type WalletConnectProvider,
 	type WalletConnectWallet,
 } from "./types";
 
@@ -251,7 +251,8 @@ describe("kheopskitRun$ discovery while the WalletConnect connector loads", () =
 			id: WALLET_CONNECT_WALLET_ID,
 			type: "walletconnect",
 			platforms: [],
-			appKit: {} as AppKitInstance,
+			provider: {} as WalletConnectProvider,
+			networks: [],
 			name: "WalletConnect",
 			icon: "",
 			status: "disconnected",
@@ -675,7 +676,8 @@ describe("kheopskitRun$ placeholders", () => {
 				id: WALLET_CONNECT_WALLET_ID,
 				type: "walletconnect",
 				platforms: [],
-				appKit: {} as AppKitInstance,
+				provider: {} as WalletConnectProvider,
+				networks: [],
 				name: "WalletConnect",
 				icon: "",
 				status: "disconnected",
@@ -693,7 +695,7 @@ describe("kheopskitRun$ placeholders", () => {
 			expect(connect).not.toHaveBeenCalled();
 		});
 
-		it("a cached WalletConnect session's placeholder has no appKit and the restored connector has it", async () => {
+		it("a cached WalletConnect session's placeholder has no provider and the restored connector has it", async () => {
 			const store = memoryStore();
 			store.setCachedState(
 				[
@@ -706,11 +708,7 @@ describe("kheopskitRun$ placeholders", () => {
 				],
 				[],
 			);
-			const appKit: AppKitInstance = {
-				getProvider: () => undefined,
-				getAccount: () => undefined,
-				getCaipNetworks: () => [],
-			};
+			const provider = {} as WalletConnectProvider;
 			const connector$ = new BehaviorSubject<WalletConnectWallet | null>(null);
 			const states: KheopskitState[] = [];
 			subscription = kheopskitRun$(
@@ -735,7 +733,7 @@ describe("kheopskitRun$ placeholders", () => {
 			const shape = (state: KheopskitState | undefined) => {
 				const wallet = connectorIn(state);
 				return (
-					wallet && [wallet.isPlaceholder, wallet.status, "appKit" in wallet]
+					wallet && [wallet.isPlaceholder, wallet.status, "provider" in wallet]
 				);
 			};
 
@@ -744,7 +742,8 @@ describe("kheopskitRun$ placeholders", () => {
 				id: WALLET_CONNECT_WALLET_ID,
 				type: "walletconnect",
 				platforms: [],
-				appKit,
+				provider,
+				networks: [],
 				name: "WalletConnect",
 				icon: "",
 				status: "connected",
@@ -757,7 +756,7 @@ describe("kheopskitRun$ placeholders", () => {
 			expect(shape(states[0])).toEqual([true, "connecting", false]);
 			expect(shape(states.at(-1))).toEqual([false, "connected", true]);
 			const live = connectorIn(states.at(-1));
-			expect(live && !live.isPlaceholder && live.appKit).toBe(appKit);
+			expect(live && !live.isPlaceholder && live.provider).toBe(provider);
 		});
 	});
 });
@@ -1214,17 +1213,14 @@ describe("kheopskitRun$ hydration end", () => {
 			],
 			[cachedAccount(walletConnectId, "5CachedOne", "Cached one")],
 		);
-		const appKit: AppKitInstance = {
-			getProvider: () => undefined,
-			getAccount: () => undefined,
-			getCaipNetworks: () => [],
-		};
+		const provider = {} as WalletConnectProvider;
 		const connector$ = new BehaviorSubject<WalletConnectWallet | null>(null);
 		const connectorReading = (isConnected: boolean): WalletConnectWallet => ({
 			id: walletConnectId,
 			type: "walletconnect",
 			platforms: isConnected ? ["polkadot"] : [],
-			appKit,
+			provider,
+			networks: [],
 			name: "WalletConnect",
 			icon: "",
 			status: isConnected ? "connected" : "disconnected",

@@ -16,8 +16,8 @@ import {
 	type LiveWalletConnectWallet,
 } from "../platformAccounts";
 import type {
-	AppKitInstance,
 	PolkadotAccountType,
+	WalletConnectNetwork,
 	WalletConnectProvider,
 	WalletConnectWallet,
 } from "../types";
@@ -156,7 +156,7 @@ const getPjsSignerField = (): {
 };
 
 const requestSignMessage = (
-	appKit: AppKitInstance,
+	networks: readonly WalletConnectNetwork[],
 	provider: WalletConnectProvider,
 	address: string,
 	message: string,
@@ -172,11 +172,9 @@ const requestSignMessage = (
 		.filter((caip10) => caip10.split(":")[2] === address)
 		.map((caip10) => caip10.split(":").slice(0, 2).join(":"));
 	const chainId =
-		appKit
-			.getCaipNetworks("polkadot")
+		networks
 			.map((network) => network.caipNetworkId)
-			.find((id) => id !== undefined && approvedChainIds.includes(id)) ??
-		approvedChainIds[0];
+			.find((id) => approvedChainIds.includes(id)) ?? approvedChainIds[0];
 	if (!chainId)
 		throw new KheopskitError(
 			"NO_SESSION",
@@ -193,14 +191,15 @@ const requestSignMessage = (
 	});
 };
 
-const getAppKitPolkadotSigning = (appKit: AppKitInstance, address: string) => {
-	const provider = appKit.getProvider("polkadot");
-	if (!provider) throw new KheopskitError("NO_PROVIDER", "No provider found");
+const getWalletConnectSigning = (
+	{ provider, networks }: LiveWalletConnectWallet,
+	address: string,
+) => {
 	if (!provider.session)
 		throw new KheopskitError("NO_SESSION", "No session found");
 
 	const signMessage = (message: string) =>
-		requestSignMessage(appKit, provider, address, message);
+		requestSignMessage(networks, provider, address, message);
 
 	const { field, factory } = getPjsSignerField();
 
@@ -241,7 +240,6 @@ const getWalletConnectAccounts$ = (
 	getWalletConnectSessionAccounts$({
 		wallet,
 		platform: "polkadot",
-		namespace: "polkadot",
 		cacheKey: `accounts:${wallet.id}:polkadot:`,
 		buildAccounts: (provider) => {
 			const session = provider.session;
@@ -259,10 +257,10 @@ const getWalletConnectAccounts$ = (
 						walletName: wallet.name,
 						walletId: wallet.id,
 						address,
-						...getAppKitPolkadotSigning(wallet.appKit, address),
+						...getWalletConnectSigning(wallet, address),
 						genesisHash: null,
 						name: `${wallet.name} Polkadot`,
-						// WalletConnect (Reown AppKit) doesn't expose account key type;
+						// WalletConnect doesn't expose account key type;
 						// default to sr25519, which is the most common Polkadot key type.
 						type: "sr25519",
 					}) as PolkadotAccount,

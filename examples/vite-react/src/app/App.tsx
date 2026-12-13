@@ -1,3 +1,4 @@
+import { WalletConnectDialog } from "@kheopskit/react/walletconnect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
 import { GithubIcon } from "@/assets/GithubIcon";
@@ -18,6 +19,7 @@ export const App = () => {
 			<WagmiProvider config={wagmiConfig}>
 				<QueryClientProvider client={queryClient}>
 					<AppContent />
+					<WalletConnectDialog />
 					<Toaster />
 				</QueryClientProvider>
 			</WagmiProvider>
@@ -26,7 +28,7 @@ export const App = () => {
 };
 
 const AppContent = () => (
-	<div className="container mx-auto flex flex-col gap-8 items-center p-8 max-w-3xl">
+	<div className="container mx-auto flex flex-col gap-8 items-center p-3 sm:p-8 max-w-3xl">
 		<div className="text-center space-y-2">
 			<h1 className="text-3xl font-bold">Kheopskit Playground - Vite.js</h1>
 			<div className="text-sm text-muted-foreground">

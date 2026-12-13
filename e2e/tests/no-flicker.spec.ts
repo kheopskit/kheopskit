@@ -1,6 +1,6 @@
 import path from "node:path";
-// Raw Playwright (not ../fixtures): the production builds initialise WalletConnect
-// AppKit (a real projectId lives in each app's .env), which logs to the console
+// Raw Playwright (not ../fixtures): the production builds initialise
+// WalletConnect (a real projectId lives in each app's .env), which logs to the console
 // in a headless/offline run. The shared fixture fails on any console error, which
 // is noise here — this spec only cares about render output, so it owns its setup.
 import { expect, type Page, test } from "@playwright/test";
@@ -39,7 +39,7 @@ const RECORDER_SCRIPT = `
       : -1;
     const a = accountsTable
       ? Array.from(accountsTable.querySelectorAll("tbody tr")).map((row) =>
-          (row.querySelector("td")?.textContent || "").trim(),
+          (row.querySelector("td")?.innerText || "").trim(),
         )
       : [];
     samples.push({ w, a });
@@ -120,7 +120,7 @@ test("reloading does not flash an empty wallet list", async ({ page }) => {
 
 	const rows = walletsTable(page).locator("tbody tr");
 	// WalletConnect is configured in every app's .env, so the list also includes
-	// the AppKit wallet rows (≥3 = the three injected mocks at minimum).
+	// the WalletConnect row (≥3 = the three injected mocks at minimum).
 	await expect
 		.poll(() => rows.count(), { timeout: 15_000 })
 		.toBeGreaterThanOrEqual(3);

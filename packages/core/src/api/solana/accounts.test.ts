@@ -3,7 +3,7 @@ import { firstValueFrom, of, take, toArray } from "rxjs";
 import { describe, expect, it, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
-import type { AppKitInstance } from "../types";
+import type { WalletConnectProvider } from "../types";
 import type { SolanaInjectedWallet } from "./types";
 
 const ADDRESS_1 = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
@@ -79,7 +79,7 @@ const createMockInjectedWallet = (
 	...overrides,
 });
 
-const createMockAppKitWallet = (
+const createMockWalletConnectWallet = (
 	namespaces: Record<string, { accounts: string[] }>,
 	overrides: Partial<LiveWalletConnectWallet> = {},
 ): LiveWalletConnectWallet => {
@@ -114,13 +114,8 @@ const createMockAppKitWallet = (
 		isConnected: true,
 		connect: vi.fn(),
 		disconnect: vi.fn(),
-		appKit: {
-			getProvider: vi.fn(() => provider),
-			// Empty on purpose: AppKit has no native solana adapter, so
-			// getAccount("solana").allAccounts is always empty. Accounts must come
-			// from session.namespaces (WalletConnect 0-accounts regression).
-			getAccount: vi.fn(() => ({ allAccounts: [] })),
-		} as unknown as AppKitInstance,
+		provider: provider as unknown as WalletConnectProvider,
+		networks: [],
 		...overrides,
 	};
 };
@@ -309,7 +304,7 @@ describe("getSolanaAccounts$", () => {
 		});
 	});
 
-	describe("appKit (WalletConnect) wallets", () => {
+	describe("WalletConnect wallets", () => {
 		it("derives accounts from session namespaces, deduped across chains", async () => {
 			const namespaces = {
 				solana: {
@@ -321,7 +316,7 @@ describe("getSolanaAccounts$", () => {
 					],
 				},
 			};
-			const wallet = createMockAppKitWallet(namespaces);
+			const wallet = createMockWalletConnectWallet(namespaces);
 			const { getSolanaAccounts$ } = await importAccounts();
 
 			const accounts = await firstValueFrom(
@@ -335,18 +330,13 @@ describe("getSolanaAccounts$", () => {
 			expect(accounts.every((a) => a.name === undefined)).toBe(true);
 		});
 
-		// Regression: AppKit has no native solana adapter, so
-		// getAccount("solana").allAccounts is always empty — accounts MUST be
-		// derived from the WalletConnect session (the "0 accounts over
-		// WalletConnect" bug). The mock keeps allAccounts empty to lock this in.
-		it("derives accounts from the session though allAccounts is empty", async () => {
+		it("derives accounts from the session", async () => {
 			const namespaces = {
 				solana: {
 					accounts: [`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:${ADDRESS_1}`],
 				},
 			};
-			const wallet = createMockAppKitWallet(namespaces);
-			expect(wallet.appKit.getAccount("solana")?.allAccounts).toHaveLength(0);
+			const wallet = createMockWalletConnectWallet(namespaces);
 
 			const { getSolanaAccounts$ } = await importAccounts();
 			const accounts = await firstValueFrom(
@@ -363,7 +353,7 @@ describe("getSolanaAccounts$", () => {
 					accounts: [`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:${ADDRESS_1}`],
 				},
 			};
-			const wallet = createMockAppKitWallet(namespaces);
+			const wallet = createMockWalletConnectWallet(namespaces);
 			const { getSolanaAccounts$ } = await importAccounts();
 
 			const accounts$ = getSolanaAccounts$(of([wallet]), "solana:mainnet");
@@ -371,12 +361,10 @@ describe("getSolanaAccounts$", () => {
 
 			await new Promise((r) => setTimeout(r, 10));
 
-			const provider = (
-				wallet.appKit.getProvider as unknown as () => {
-					session: { namespaces: { solana: { accounts: string[] } } };
-					_emit: (event: string, props?: unknown) => void;
-				}
-			)();
+			const provider = wallet.provider as unknown as {
+				session: { namespaces: { solana: { accounts: string[] } } };
+				_emit: (event: string, props?: unknown) => void;
+			};
 			provider.session.namespaces.solana.accounts.push(
 				`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:${ADDRESS_2}`,
 			);
@@ -388,10 +376,10 @@ describe("getSolanaAccounts$", () => {
 		});
 
 		it("returns no accounts when the provider has no session", async () => {
-			const wallet = createMockAppKitWallet({ solana: { accounts: [] } });
-			(
-				wallet.appKit.getProvider as unknown as ReturnType<typeof vi.fn>
-			).mockReturnValue({ session: undefined });
+			const wallet = createMockWalletConnectWallet({
+				solana: { accounts: [] },
+			});
+			wallet.provider.session = undefined;
 			const { getSolanaAccounts$ } = await importAccounts();
 
 			const accounts = await firstValueFrom(

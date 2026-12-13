@@ -1,12 +1,12 @@
 import { createConfig, http } from "wagmi";
 import type { Chain } from "wagmi/chains";
 import {
-	APPKIT_CHAINS,
 	isEthereumNetwork,
+	NETWORKS,
 	VIEM_CHAINS_BY_ID,
 } from "./config/chains";
 
-const chains = APPKIT_CHAINS.filter(isEthereumNetwork).map(
+const chains = NETWORKS.filter(isEthereumNetwork).map(
 	(network) => VIEM_CHAINS_BY_ID[Number(network.id)],
 ) as [Chain, ...Chain[]];
 

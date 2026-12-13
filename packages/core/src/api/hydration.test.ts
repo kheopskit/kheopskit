@@ -151,7 +151,7 @@ describe("getHydratedSnapshot", () => {
 		expect(accounts).toEqual([]);
 	});
 
-	it("a cached connected WalletConnect connector hydrates as connecting under autoReconnect false, since AppKit restores its own session", () => {
+	it("a cached connected WalletConnect connector hydrates as connecting under autoReconnect false, since Universal Provider restores its own session", () => {
 		const store = makeStore([
 			cachedTalisman,
 			{

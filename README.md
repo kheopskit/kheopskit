@@ -7,16 +7,16 @@ Kheopskit finds every wallet installed in the browser, connects it, and gives yo
 [![npm](https://img.shields.io/npm/v/@kheopskit/core?label=%40kheopskit%2Fcore)](https://www.npmjs.com/package/@kheopskit/core)
 [![npm](https://img.shields.io/npm/v/@kheopskit/react?label=%40kheopskit%2Freact)](https://www.npmjs.com/package/@kheopskit/react)
 
-[Playground](https://kheopskit.pages.dev/) · [Core docs](./packages/core/README.md) · [React docs](./packages/react/README.md) · [Upgrade to v6](./packages/core/MIGRATING_TO_V6.md)
+[Playground](https://kheopskit.pages.dev/) · [Core docs](./packages/core/README.md) · [React docs](./packages/react/README.md) · [Upgrade to v7](./packages/core/MIGRATING_TO_V7.md)
 
 ## Why kheopskit
 
 - **Headless.** No components and no CSS. You get a state object and `connect()` and `disconnect()`, and your design system draws the buttons.
 - **One list for three chains.** Polkadot extensions, EIP-6963 Ethereum wallets, Wallet Standard Solana wallets and WalletConnect land in one `wallets` array and one `accounts` array.
 - **Native SDKs.** Accounts carry a polkadot-api `txCreator`, a viem `client` or a `@solana/kit` signer. There is no wrapper API to learn.
-- **Bundle only what you import.** Each platform is a plugin with its own entry point, and every chain SDK is an optional peer dependency. A Polkadot-only dapp bundles no viem, Solana or AppKit code.
+- **Bundle only what you import.** Each platform is a plugin with its own entry point, and every chain SDK is an optional peer dependency. A Polkadot-only dapp bundles no viem, Solana or WalletConnect code.
 - **No flicker on page load.** Kheopskit caches the wallet and account lists, so the first frame already shows the user's accounts while authorised wallets reconnect in the background. With the `kheopskit` cookie passed to the server render, Next.js and TanStack Start pages render those accounts on the server.
-- **Built-in WalletConnect.** Add the `walletConnect()` plugin and mobile wallets pair through Reown AppKit, in one session for every network you list. Their accounts land in the same `accounts` array as injected ones.
+- **Built-in WalletConnect.** Add the `walletConnect()` plugin and the React pairing dialog or a custom UI. Mobile wallets can approve several networks in one session. Their accounts land in the same `accounts` array as injected ones.
 - **Typed errors.** `connect()` rejects with a `KheopskitError` whose `code` you can switch on: `USER_REJECTED`, `ABORTED`, `CONNECT_FAILED`, and more.
 - **Ready for coding agents.** Types and error codes are explicit, the docs ship inside the npm package, and a fake extension lets an agent test its integration in vitest without a real wallet.
 
@@ -33,7 +33,7 @@ Add the SDKs of the platforms you enable:
 | Polkadot | `@kheopskit/core/polkadot` | `pnpm add polkadot-api` |
 | Ethereum | `@kheopskit/core/ethereum` | `pnpm add viem mipd` |
 | Solana | `@kheopskit/core/solana` | `pnpm add @solana/kit @wallet-standard/app @wallet-standard/base` |
-| WalletConnect | `@kheopskit/core/walletconnect` | `pnpm add @reown/appkit` |
+| WalletConnect | `@kheopskit/core/walletconnect` | `pnpm add @walletconnect/universal-provider` |
 
 ## Quick start with React
 
@@ -116,7 +116,7 @@ kheopskit$.subscribe(({ wallets, accounts }) => console.log(wallets, accounts));
 | Add WalletConnect | [Core install](./packages/core/README.md#install) |
 | Render on the server | [React SSR](./packages/react/README.md#ssr), [Next.js example](./examples/nextjs-react), [TanStack Start example](./examples/tanstack-start) |
 | Test your integration | [Core testing](./packages/core/README.md#testing), [React testing](./packages/react/README.md#testing) |
-| Upgrade | [v5 to v6](./packages/core/MIGRATING_TO_V6.md), [v3 to v4](./packages/core/MIGRATING_TO_V4.md) |
+| Upgrade | [v6 to v7](./packages/core/MIGRATING_TO_V7.md), [v5 to v6](./packages/core/MIGRATING_TO_V6.md), [v3 to v4](./packages/core/MIGRATING_TO_V4.md) |
 
 ## For AI coding agents
 
@@ -124,7 +124,7 @@ Read the docs from `node_modules`, because they match the installed version:
 
 - `node_modules/@kheopskit/core/README.md` covers state, lifecycle, errors, signing and test helpers.
 - `node_modules/@kheopskit/react/README.md` covers the provider and hooks.
-- `node_modules/@kheopskit/core/MIGRATING_TO_V6.md` lists every v6 change, with before and after code.
+- `node_modules/@kheopskit/core/MIGRATING_TO_V7.md` explains the WalletConnect changes.
 
 To check your work, render the real provider with `createFakePolkadotExtension` and `createMemoryStorage` from `@kheopskit/core/testing`.
 

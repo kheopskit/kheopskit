@@ -401,13 +401,6 @@ const wrapWalletConnectProvider = (
 				if (next.topic === undefined) next.topic = sessionTopic;
 				if (next.chainId === undefined && caipNetworkId !== undefined)
 					next.chainId = caipNetworkId;
-				// WalletConnect's UniversalProvider reads the target CAIP chain id from
-				// the SECOND positional argument of `request(args, chainId)`, not from a
-				// field on the args object. This AppKit instance has no native eip155
-				// adapter, so the provider has no default chain — without the positional
-				// chain id every call is rejected ("Unsupported chains" / "Method not
-				// found"). Pass it positionally so the request routes to the session's
-				// chain.
 				return (
 					target.request as (a: unknown, chainId?: string) => Promise<unknown>
 				)(next, caipNetworkId);
@@ -422,7 +415,7 @@ const sameAddresses = (a: string[], b: string[]) =>
 const getWalletConnectAccounts$ = (
 	wallet: LiveWalletConnectWallet,
 ): Observable<EthereumAccount[]> => {
-	const provider = wallet.appKit.getProvider("eip155");
+	const { provider } = wallet;
 
 	if (!wallet.platforms.includes("ethereum") || !provider?.session)
 		return of([]);
@@ -432,13 +425,6 @@ const getWalletConnectAccounts$ = (
 			const caipNetworkId$ = new ReplaySubject<string | undefined>(1);
 			const addresses$ = new ReplaySubject<string[]>(1);
 
-			// AppKit's getAccount("eip155").allAccounts is empty because this AppKit
-			// instance has no native eip155 adapter — eip155 runs through the
-			// WalletConnect UniversalProvider, so the session is the source of truth
-			// (mirrors the polkadot/solana AppKit paths). Accounts are CAIP-10 strings
-			// ("eip155:<chainRef>:<address>"), one entry per chain, so dedupe to unique
-			// addresses. Read live on each change so switching/adding accounts is
-			// reflected.
 			const readAddresses = (): string[] => {
 				const session = provider.session;
 				if (!session) return [];
@@ -486,7 +472,7 @@ const getWalletConnectAccounts$ = (
 			// appear (the injected path seeds undefined on failure for the same reason).
 			caipNetworkId$.next(readCaipNetworkId());
 			provider
-				.request({ method: "eth_chainId" })
+				.request({ method: "eth_chainId" }, readCaipNetworkId())
 				.then(handleChainChanged)
 				.catch(() => {});
 			addresses$.next(readAddresses());

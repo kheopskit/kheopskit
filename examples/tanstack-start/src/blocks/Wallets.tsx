@@ -1,5 +1,5 @@
 import { type BaseWallet, isWalletConnectWallet } from "@kheopskit/core";
-import type { FC } from "react";
+import { WALLET_CONNECT_ICON } from "@kheopskit/core/walletconnect";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -10,29 +10,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { useWallets } from "@/lib/config/playgroundConfig";
-import { cn } from "@/lib/utils";
 import { AppBlock } from "./AppBlock";
-
-/**
- * Wallet icon component that handles SSR hydration gracefully.
- * The container maintains stable size to prevent layout shift.
- * Icons fade in smoothly when they become available.
- */
-const WalletIcon: FC<{
-	icon: string;
-	name?: string;
-	className?: string;
-}> = ({ icon, name, className }) => {
-	// Container always takes up space to prevent layout shift
-	// Icon fades in when available
-	return (
-		<div className={cn("size-6 inline-block shrink-0 relative", className)}>
-			{icon && (
-				<img src={icon} alt={name} className="size-6 absolute inset-0" />
-			)}
-		</div>
-	);
-};
 
 const WalletButton = ({
 	wallet,
@@ -41,18 +19,21 @@ const WalletButton = ({
 }) => {
 	if (wallet.status === "connected")
 		return (
-			<Button className="w-28" onClick={() => wallet.disconnect()}>
+			<Button
+				className="max-sm:px-2 sm:w-28"
+				onClick={() => wallet.disconnect()}
+			>
 				Disconnect
 			</Button>
 		);
 	if (wallet.status === "connecting")
 		return (
-			<Button className="w-28" disabled>
+			<Button className="max-sm:px-2 sm:w-28" disabled>
 				Connecting…
 			</Button>
 		);
 	return (
-		<Button className="w-28" onClick={() => wallet.connect()}>
+		<Button className="max-sm:px-2 sm:w-28" onClick={() => wallet.connect()}>
 			Connect
 		</Button>
 	);
@@ -64,7 +45,7 @@ export const Wallets = () => {
 	return (
 		<AppBlock
 			title="Wallets"
-			description="Lists all wallets installed on your browser"
+			description="Connect a mobile wallet or browser extension"
 			codeUrl="https://github.com/kheopskit/kheopskit/blob/main/examples/tanstack-start/src/blocks/Wallets.tsx"
 		>
 			{isDiscovering && (
@@ -73,25 +54,47 @@ export const Wallets = () => {
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead>Platform</TableHead>
+						<TableHead className="hidden sm:table-cell">Platform</TableHead>
 						<TableHead>Wallet</TableHead>
-						<TableHead className="text-right w-1/3">Accounts</TableHead>
-						<TableHead className="text-right w-1/3"> </TableHead>
+						<TableHead className="hidden sm:table-cell text-right w-px">
+							Accounts
+						</TableHead>
+						<TableHead className="text-right w-px"> </TableHead>
 					</TableRow>
 				</TableHeader>
 				<TableBody>
 					{wallets.map((wallet) => (
 						<TableRow key={wallet.id}>
-							<TableCell>
+							<TableCell className="hidden sm:table-cell">
 								{isWalletConnectWallet(wallet)
 									? wallet.platforms.join(", ") || "—"
 									: wallet.platform}
 							</TableCell>
 							<TableCell>
-								<div className="flex gap-2 items-center">
-									<WalletIcon icon={wallet.icon} name={wallet.name} />
-									<div>
-										{wallet.name}
+								<div className="flex items-center gap-2">
+									{wallet.icon ? (
+										<img
+											src={wallet.icon}
+											alt=""
+											className="size-6 shrink-0"
+											onError={(event) => {
+												if (
+													isWalletConnectWallet(wallet) &&
+													event.currentTarget.src !== WALLET_CONNECT_ICON
+												)
+													event.currentTarget.src = WALLET_CONNECT_ICON;
+											}}
+										/>
+									) : (
+										<span className="size-6 shrink-0" />
+									)}
+									<div className="min-w-0">
+										<div
+											className="truncate max-w-[min(33vw,14rem)]"
+											title={wallet.name}
+										>
+											{wallet.name}
+										</div>
 										{wallet.error && (
 											<div className="text-xs text-destructive">
 												{wallet.error.message}
@@ -100,10 +103,10 @@ export const Wallets = () => {
 									</div>
 								</div>
 							</TableCell>
-							<TableCell className="text-right">
+							<TableCell className="hidden sm:table-cell text-right">
 								{accounts.filter((a) => a.walletId === wallet.id).length}
 							</TableCell>
-							<TableCell className="text-right">
+							<TableCell className="text-right max-sm:pl-0">
 								<WalletButton wallet={wallet} />
 							</TableCell>
 						</TableRow>

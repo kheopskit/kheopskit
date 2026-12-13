@@ -230,15 +230,15 @@ export const solanaSigner = (account: SolanaAccount) => {
 	return narrowed;
 };
 
-export const walletConnectAppKit = (wallet: WalletConnectWallet) => {
-	// @ts-expect-error a placeholder has no appKit
-	wallet.appKit.getAccount("eip155");
+export const walletConnectProvider = (wallet: WalletConnectWallet) => {
+	// @ts-expect-error a placeholder has no provider
+	wallet.provider.session;
 	if (wallet.isPlaceholder) return;
-	return wallet.appKit.getAccount("eip155");
+	return wallet.provider.session;
 };
-export type PlaceholderAppKitIsAbsent = Expect<
+export type PlaceholderProviderIsAbsent = Expect<
 	Equal<
-		Extract<WalletConnectWallet, { isPlaceholder: true }>["appKit"],
+		Extract<WalletConnectWallet, { isPlaceholder: true }>["provider"],
 		undefined
 	>
 >;

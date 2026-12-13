@@ -18,7 +18,7 @@ const liveObservable = vi.hoisted(() => ({ enabled: false }));
 
 // Replace the live kheopskit observable with one that NEVER emits synchronously.
 // This reproduces a real SPA reload where the first emission is deferred (e.g.
-// WalletConnect's AppKit is loaded via dynamic import, so the underlying
+// Universal Provider is loaded via dynamic import, so the underlying
 // combineLatest can't emit on the first frame). With no synchronous emission,
 // the provider's first paint comes entirely from its initial snapshot — which is
 // exactly what must reflect the client cache to avoid the empty-list flash.
