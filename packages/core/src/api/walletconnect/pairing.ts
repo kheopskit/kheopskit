@@ -10,9 +10,10 @@ const failureReason = (error: unknown): Failure => {
 		code?: number;
 		message?: string;
 	};
+	if (code !== undefined && code >= 5100 && code <= 5104) return "unsupported";
 	if (
 		code === 4001 ||
-		code === 5000 ||
+		(code !== undefined && code >= 5000 && code <= 5003) ||
 		/reject|declin|disapprov/i.test(message ?? "")
 	)
 		return "rejected";
@@ -20,22 +21,38 @@ const failureReason = (error: unknown): Failure => {
 	return "unavailable";
 };
 
+export const disconnectSession = async (provider: UniversalProvider) => {
+	const topic = provider.session?.topic;
+	if (!topic) return;
+	try {
+		await provider.disconnect();
+	} catch (error) {
+		if (provider.client.session.keys.includes(topic)) throw error;
+		if (provider.session?.topic === topic) provider.session = undefined;
+	}
+};
+
 export const createPairing = (
 	provider: UniversalProvider,
 	optionalNamespaces: NamespaceConfig,
 	pairing: BehaviorSubject<WalletConnectPairing | null>,
-	hasAccounts: () => boolean,
+	accept: () => boolean,
 ) => {
 	const { relayer, pairing: pairings } = provider.client.core;
-	let preparingCode: Promise<void> | undefined;
+	let inFlight: Promise<void> | undefined;
 	const discard = (link: string) => {
 		const topic = link.slice(3).split("@")[0];
-		if (topic) void pairings.disconnect({ topic }).catch(() => {});
+		if (!topic) return;
+		const proposal = provider.client.proposal
+			.getAll()
+			.find((item) => item.pairingTopic === topic);
+		if (proposal) provider.client.core.expirer.set(proposal.id, 0);
+		void pairings.disconnect({ topic }).catch(() => {});
 	};
 	const start = async () => {
 		if (pairing.value && pairing.value.status !== "error") return;
 		if (
-			pairing.observers.length <= 1 &&
+			pairing.observers?.length <= 1 &&
 			(typeof process === "undefined" || process.env.NODE_ENV !== "production")
 		)
 			console.warn(
@@ -48,7 +65,7 @@ export const createPairing = (
 			active = false;
 			clearTimeout(timer);
 			relayer.off("relayer_connect", showCode);
-			if (uri && !provider.session) discard(uri);
+			if (uri && (!provider.session || reason)) discard(uri);
 			if (!reason) return pairing.next(null);
 			const error: WalletConnectPairing = {
 				status: "error",
@@ -63,49 +80,52 @@ export const createPairing = (
 			pairing.next(error);
 		};
 		const cancel = () => finish();
-		let timer = setTimeout(() => finish("unavailable"), 20000);
+		let timer: ReturnType<typeof setTimeout> | undefined;
 		const showCode = () => {
 			if (!active || !uri) return;
 			clearTimeout(timer);
-			const expiry = new URL(uri).searchParams.get("expiryTimestamp");
+			const expiry = new URLSearchParams(uri.split("?")[1]).get(
+				"expiryTimestamp",
+			);
 			const delay = expiry ? Number(expiry) * 1000 - Date.now() : 300000;
-			timer = setTimeout(() => finish("expired"), delay);
+			timer = setTimeout(
+				() => finish("expired"),
+				Number.isFinite(delay) ? Math.max(0, delay) : 300000,
+			);
 			pairing.next({ status: "pending", uri, cancel });
 		};
-		let release: (() => void) | undefined;
 		const display = (link: string) => {
-			release?.();
+			if (!/^wc:[^@]+@2\b/.test(link)) return finish("unavailable");
 			if (!active) return discard(link);
 			uri = link;
 			if (relayer.connected) showCode();
 			else relayer.once("relayer_connect", showCode);
 		};
 		pairing.next({ status: "connecting", cancel });
+		if (inFlight) await inFlight;
+		if (!active) return;
+		timer = setTimeout(() => finish("unavailable"), 20000);
+		let release: () => void = () => {};
+		inFlight = new Promise<void>((resolve) => {
+			release = resolve;
+		});
 		try {
-			if (preparingCode) await preparingCode;
+			if (provider.session) await disconnectSession(provider);
 			if (!active) return;
-			if (provider.session) await provider.disconnect();
-			if (!active) return;
-			preparingCode = new Promise<void>((resolve) => {
-				release = () => {
-					preparingCode = undefined;
-					release = undefined;
-					resolve();
-				};
-			});
 			provider.once("display_uri", display);
 			const session = await provider.connect({ optionalNamespaces });
-			if (!active || !hasAccounts()) {
+			if (!active || !session || !accept()) {
 				if (session && provider.session?.topic === session.topic)
-					await provider.disconnect();
+					await disconnectSession(provider);
 				return finish("unsupported");
 			}
 			finish();
 		} catch (error) {
 			finish(failureReason(error));
 		} finally {
-			release?.();
 			provider.off("display_uri", display);
+			inFlight = undefined;
+			release();
 		}
 	};
 	return start;

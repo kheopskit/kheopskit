@@ -248,7 +248,7 @@ type LiveWalletConnectWallet = {
 	 * ends.
 	 */
 	status: WalletStatus;
-	/** The last pairing failure. Cleared by the next call. */
+	/** The built-in connector reports pairing failures through pairing$. */
 	error?: KheopskitError;
 	/** `status === "connected"`. */
 	isConnected: boolean;

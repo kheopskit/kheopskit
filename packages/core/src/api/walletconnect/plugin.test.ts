@@ -54,7 +54,10 @@ const createProvider = (initial?: Session) => {
 		session: initial,
 		client: {
 			request: vi.fn(),
+			session: { keys: [] as string[] },
+			proposal: { getAll: vi.fn(() => [{ id: 123, pairingTopic: "first" }]) },
 			core: {
+				expirer: { set: vi.fn() },
 				relayer: Object.assign(new EventEmitter(), { connected: true }),
 				pairing: { disconnect: vi.fn(async () => {}) },
 			},
@@ -209,6 +212,34 @@ describe("WalletConnect", () => {
 			isConnected: false,
 		});
 	});
+	it("lets the user pair again if the client has already removed the session", async () => {
+		const { provider, wallet } = await observe(session());
+		provider.disconnect.mockRejectedValueOnce(new Error("No matching key"));
+		await wallet().disconnect();
+		expect(wallet().status).toBe("disconnected");
+		expect(provider.session).toBeUndefined();
+		provider.connect.mockRejectedValueOnce({ code: 5100 });
+		await wallet().connect();
+		expect(provider.connect).toHaveBeenCalledOnce();
+	});
+	it("explains unsupported chains instead of blaming the network", async () => {
+		const { provider, wallet, pairing } = await observe();
+		provider.connect.mockRejectedValueOnce({ code: 5100 });
+		await wallet().connect();
+		expect(pairing()).toMatchObject({ status: "error", reason: "unsupported" });
+	});
+	it("keeps a usable code when the expiry timestamp is malformed", async () => {
+		const { provider, wallet, pairing } = await observe();
+		vi.useFakeTimers();
+		const approval = deferredSession();
+		provider.connect.mockReturnValue(approval.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2?expiryTimestamp=bad");
+		await vi.advanceTimersByTimeAsync(1);
+		expect(pairing()?.status).toBe("pending");
+		pairing()?.cancel();
+		approval.reject({ code: 5000 });
+	});
 	it("clears a cancelled pairing and disconnects a late approval", async () => {
 		const { provider, wallet, pairing } = await observe();
 		const approval = deferredSession();
@@ -227,6 +258,43 @@ describe("WalletConnect", () => {
 		expect(provider.disconnect).toHaveBeenCalledOnce();
 		expect(wallet().status).toBe("disconnected");
 	});
+	it("never publishes a session cancelled while the provider is saving it", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const saving = deferredSession();
+		provider.connect.mockReturnValueOnce(saving.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2");
+		provider.session = session();
+		pairing()?.cancel();
+		const during = wallet().status;
+		saving.resolve(provider.session);
+		await vi.waitFor(() => expect(provider.session).toBeUndefined());
+		expect([during, wallet().status]).toEqual(["disconnected", "disconnected"]);
+	});
+	it("finishes discarding the old approval before the next session can take its place", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const saving = deferredSession();
+		const next = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(saving.promise)
+			.mockReturnValueOnce(next.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2");
+		pairing()?.cancel();
+		await wallet().connect();
+		expect(provider.connect).toHaveBeenCalledOnce();
+		expect(provider.client.core.expirer.set).toHaveBeenCalledWith(123, 0);
+		provider.session = session("Old");
+		saving.resolve(provider.session);
+		await vi.waitFor(() => expect(provider.connect).toHaveBeenCalledTimes(2));
+		expect(provider.session).toBeUndefined();
+		provider.emit("display_uri", "wc:next@2");
+		provider.session = session("New");
+		next.resolve(provider.session);
+		await next.promise;
+		expect(wallet()).toMatchObject({ name: "New", status: "connected" });
+		expect(provider.session?.topic).toBe("New");
+	});
 	it("never shows a cancelled code when the user retries before it arrives", async () => {
 		const { provider, wallet, pairing } = await observe();
 		const first = deferredSession();
@@ -243,11 +311,34 @@ describe("WalletConnect", () => {
 		expect(provider.client.core.pairing.disconnect).toHaveBeenCalledWith({
 			topic: "cancelled",
 		});
+		first.reject({ code: 5000 });
+		await vi.waitFor(() => expect(provider.connect).toHaveBeenCalledTimes(2));
 		provider.emit("display_uri", "wc:current@2");
 		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:current@2" });
 		pairing()?.cancel();
-		first.reject({ code: 5000 });
 		second.reject({ code: 5000 });
+	});
+	it("starts a retry's timeout only after the old relay request finishes", async () => {
+		const { provider, wallet, pairing } = await observe();
+		vi.useFakeTimers();
+		const first = deferredSession();
+		const next = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(next.promise);
+		await wallet().connect();
+		await vi.advanceTimersByTimeAsync(20000);
+		const failed = pairing();
+		if (failed?.status !== "error") throw Error("expected timeout");
+		failed.retry();
+		await vi.advanceTimersByTimeAsync(40000);
+		first.reject(new Error("publish timed out"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(provider.connect).toHaveBeenCalledTimes(2);
+		provider.emit("display_uri", "wc:next@2");
+		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:next@2" });
+		pairing()?.cancel();
+		next.reject({ code: 5000 });
 	});
 	it("waits for the relay, expires, and lets a new attempt survive an old rejection", async () => {
 		const { provider, wallet, pairing } = await observe();
@@ -270,9 +361,9 @@ describe("WalletConnect", () => {
 		if (expired?.status !== "error") throw Error("expected expiry");
 		expect(expired.reason).toBe("expired");
 		expired.retry();
-		provider.emit("display_uri", "wc:second@2");
 		first.reject({ code: 5000 });
 		await vi.advanceTimersByTimeAsync(0);
+		provider.emit("display_uri", "wc:second@2");
 		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:second@2" });
 		second.reject({ code: 5000 });
 		await vi.advanceTimersByTimeAsync(0);

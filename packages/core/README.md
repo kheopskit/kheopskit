@@ -33,7 +33,7 @@ pnpm add @kheopskit/core rxjs
 pnpm add polkadot-api                                            # Polkadot
 pnpm add viem mipd                                               # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
-pnpm add @walletconnect/universal-provider                                           # WalletConnect (optional)
+pnpm add @walletconnect/universal-provider                       # WalletConnect (optional)
 ```
 
 A Polkadot-only dapp that doesn't use WalletConnect installs none of the
@@ -209,7 +209,7 @@ With nothing cached, or with `hydrationGracePeriod: 0`, `isHydrating` is
 Items restored from the cache are placeholders, flagged `isPlaceholder: true`.
 Each platform type is a union on that flag. A placeholder has no SDK handle
 (`txCreator`, `polkadotSigner`, `signRaw`, `client`, `signer`, `getSigner`,
-`provider`, `extension`, `wallet`, `appKit`, `sourceId`), so the compiler makes
+`provider`, `extension`, `wallet`, `networks`, `sourceId`), so the compiler makes
 you narrow before you sign:
 
 ```ts

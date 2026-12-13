@@ -3,6 +3,7 @@ import {
 	BehaviorSubject,
 	catchError,
 	defer,
+	distinctUntilChanged,
 	fromEvent,
 	map,
 	merge,
@@ -24,7 +25,7 @@ import type {
 	WalletPlatform,
 } from "../types";
 import { namespaces, pairingNamespaces } from "./networks";
-import { createPairing } from "./pairing";
+import { createPairing, disconnectSession } from "./pairing";
 
 export type WalletConnectOptions = {
 	projectId: string;
@@ -48,28 +49,29 @@ export const walletConnect = ({
 	);
 	const pairing = new BehaviorSubject<WalletConnectPairing | null>(null);
 	const connectProvider = (provider: UniversalProvider) => {
+		let accepted = true;
 		const approved = () =>
 			enabled.filter(
 				(platform) =>
 					provider.session &&
 					getSessionCaip10s(provider.session, namespaces[platform]).length > 0,
 			);
-		const start = createPairing(
-			provider,
-			optionalNamespaces,
-			pairing,
-			() => approved().length > 0,
-		);
+		const start = createPairing(provider, optionalNamespaces, pairing, () => {
+			accepted = approved().length > 0;
+			return accepted;
+		});
 		const connect = async () => {
-			if (!approved().length) void start();
+			if (accepted && approved().length) return;
+			accepted = false;
+			void start();
 		};
 		const disconnect = async () => {
 			pairing.value?.cancel();
-			if (provider.session) await provider.disconnect();
+			if (accepted) await disconnectSession(provider);
 			pairing.next(null);
 		};
 		const read = (): WalletConnectWallet => {
-			const platforms = approved();
+			const platforms = accepted ? approved() : [];
 			const isConnected = platforms.length > 0;
 			const peer = isConnected ? provider.session?.peer?.metadata : undefined;
 			const connecting = pairing.value && pairing.value.status !== "error";
@@ -104,6 +106,13 @@ export const walletConnect = ({
 				pairing,
 			).pipe(
 				map(read),
+				distinctUntilChanged(
+					(a, b) =>
+						a.status === b.status &&
+						a.name === b.name &&
+						a.icon === b.icon &&
+						a.platforms.join() === b.platforms.join(),
+				),
 				tap((wallet) => {
 					for (const platform of previous)
 						if (!wallet.platforms.includes(platform))

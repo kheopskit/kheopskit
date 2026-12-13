@@ -27,14 +27,11 @@ export const Accounts = () => {
 			<Table>
 				<TableHeader>
 					<TableRow>
-						<TableHead>
-							<span className="sm:hidden">Account</span>
-							<span className="hidden sm:inline">Platform</span>
-						</TableHead>
-						<TableHead className="hidden sm:table-cell">Wallet</TableHead>
-						<TableHead className="hidden sm:table-cell">Name</TableHead>
-						<TableHead className="hidden sm:table-cell">Address</TableHead>
-						<TableHead className="hidden sm:table-cell">Chain ID</TableHead>
+						<TableHead>Platform</TableHead>
+						<TableHead>Wallet</TableHead>
+						<TableHead className="w-1/3">Name</TableHead>
+						<TableHead className="w-1/3">Address</TableHead>
+						<TableHead>Chain ID</TableHead>
 						<TableHead> </TableHead>
 					</TableRow>
 				</TableHeader>
@@ -55,31 +52,18 @@ const AccountRow: FC<{ account: WalletAccount }> = ({ account }) => {
 
 	return (
 		<TableRow key={account.id}>
+			<TableCell>{platform}</TableCell>
+			<TableCell>{walletName}</TableCell>
+			<TableCell>{account.name}</TableCell>
+			<TableCell className="font-mono">{shortAddress}</TableCell>
 			<TableCell>
-				{platform}
-				<div className="font-mono text-xs text-muted-foreground sm:hidden">
-					{shortenAddress(address, 6, 6)}
-				</div>
-			</TableCell>
-			<TableCell className="hidden sm:table-cell whitespace-normal">
-				{walletName}
-			</TableCell>
-			<TableCell className="hidden sm:table-cell whitespace-normal">
-				{account.name}
-			</TableCell>
-			<TableCell className="hidden sm:table-cell font-mono">
-				{shortAddress}
-			</TableCell>
-			<TableCell className="hidden sm:table-cell">
 				{account.platform === "ethereum" ? (account.chainId ?? "-") : "-"}
 			</TableCell>
-			<TableCell>
-				<div className="flex flex-wrap gap-2 justify-end">
-					<SignButton account={account} />
-					{account.platform === "polkadot" ? (
-						<SignInButton account={account} />
-					) : null}
-				</div>
+			<TableCell className="space-x-2 font-mono">
+				<SignButton account={account} />
+				{account.platform === "polkadot" ? (
+					<SignInButton account={account} />
+				) : null}
 			</TableCell>
 		</TableRow>
 	);

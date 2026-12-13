@@ -63,7 +63,9 @@ test("keeps each wallet icon beside its vertically centered label", async ({
 	for (const row of await rows.all()) {
 		const cell = row.locator("td").nth(1);
 		const logo = cell.locator("img");
-		if (!(await logo.count())) continue;
+		if (await cell.getByText("mock-polkadot-wallet", { exact: true }).count())
+			continue;
+		await expect(logo).toBeVisible();
 		const alignment = await cell.evaluate((cell) => {
 			const logo = cell.querySelector("img")?.getBoundingClientRect();
 			const label = cell.querySelector("[title]")?.getBoundingClientRect();

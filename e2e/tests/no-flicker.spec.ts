@@ -39,7 +39,7 @@ const RECORDER_SCRIPT = `
       : -1;
     const a = accountsTable
       ? Array.from(accountsTable.querySelectorAll("tbody tr")).map((row) =>
-          (row.querySelector("td")?.innerText || "").trim(),
+          (row.querySelector("td")?.textContent || "").trim(),
         )
       : [];
     samples.push({ w, a });

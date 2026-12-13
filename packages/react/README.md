@@ -33,7 +33,7 @@ pnpm add @kheopskit/core @kheopskit/react rxjs
 pnpm add polkadot-api                                            # Polkadot
 pnpm add viem mipd                                               # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
-pnpm add @walletconnect/universal-provider                                           # WalletConnect (optional)
+pnpm add @walletconnect/universal-provider                       # WalletConnect (optional)
 ```
 
 Only apps that import the WalletConnect plugin bundle the provider.

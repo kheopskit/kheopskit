@@ -75,12 +75,12 @@ export const Wallets = () => {
 							</TableCell>
 							<TableCell>
 								<div className="flex items-center gap-2">
-									{wallet.icon ? (
+									{wallet.icon || isWalletConnectWallet(wallet) ? (
 										<Image
 											width={24}
 											height={24}
 											unoptimized
-											src={wallet.icon}
+											src={wallet.icon || WALLET_CONNECT_ICON}
 											alt=""
 											className="size-6 shrink-0"
 											onError={(event) => {

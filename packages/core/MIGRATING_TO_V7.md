@@ -1,7 +1,7 @@
 # Upgrading from v6 to v7
 
-React apps using WalletConnect must mount `<WalletConnectDialog />` inside
-`<KheopskitProvider>` or supply their own pairing UI. Apps using browser
+React apps using WalletConnect must mount `<WalletConnectDialog />` once at the app root
+inside `<KheopskitProvider>` or supply their own pairing UI. Apps using browser
 extensions alone need no changes.
 
 ## Replace AppKit
@@ -49,6 +49,9 @@ export function App() {
 Use one connector per app. A single pairing asks for the configured networks,
 and the wallet can approve a subset. The provider restores sessions on reload.
 Disconnect before switching wallets or changing approved networks.
+
+The connected row uses the wallet’s own name and icon. Use `WALLET_CONNECT_ICON`
+from `@kheopskit/core/walletconnect` as a fallback for cached or broken icons.
 
 ## Custom pairing UI
 
