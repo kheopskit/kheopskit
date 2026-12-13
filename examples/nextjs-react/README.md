@@ -19,7 +19,7 @@ A Next.js 15+ example demonstrating the usage of kheopskit - a multi-wallet conn
 pnpm install
 ```
 
-2. Create a `.env.local` file with your WalletConnect project ID (optional, for WalletConnect support):
+2. To enable WalletConnect, create or open a project in the [WalletConnect Dashboard](https://dashboard.walletconnect.com) and add its project ID to `.env.local` in this directory.
 
 ```bash
 NEXT_PUBLIC_WALLET_CONNECT_PROJECT_ID=your_project_id_here

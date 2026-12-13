@@ -40,6 +40,9 @@ A Polkadot-only dapp that doesn't use WalletConnect installs none of the
 Ethereum/Solana SDKs nor `@walletconnect/universal-provider`, and none of their code is bundled.
 
 Only apps that import the WalletConnect plugin bundle the provider.
+
+Create or open a project in the [WalletConnect Dashboard](https://dashboard.walletconnect.com)
+and copy its project ID into `projectId` below.
 Subscribe to pairing updates to display a QR code or mobile link.
 
 ```ts
