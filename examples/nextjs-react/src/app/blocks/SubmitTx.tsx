@@ -30,11 +30,11 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import {
-	APPKIT_CHAIN_ID_TO_DOT_CHAIN_ID,
-	APPKIT_CHAINS,
+	CHAIN_ID_TO_DOT_CHAIN_ID,
 	isEthereumNetwork,
 	isPolkadotNetwork,
 	isSolanaNetwork,
+	NETWORKS,
 	VIEM_CHAINS_BY_ID,
 } from "@/lib/config/chains";
 import { useWallets, type WalletAccount } from "@/lib/config/playgroundConfig";
@@ -61,7 +61,7 @@ const Content = () => {
 	const [networkId, setNetworkId] = useState<string>(String(defaultNetworkId));
 
 	const network = useMemo(
-		() => APPKIT_CHAINS.find((a) => a.id === networkId) ?? null,
+		() => NETWORKS.find((a) => a.id === networkId) ?? null,
 		[networkId],
 	);
 
@@ -105,7 +105,7 @@ const Content = () => {
 							<SelectValue placeholder="Network" />
 						</SelectTrigger>
 						<SelectContent>
-							{APPKIT_CHAINS.map((network) => (
+							{NETWORKS.map((network) => (
 								<SelectItem key={network.id} value={String(network.id)}>
 									{network.name}
 								</SelectItem>
@@ -158,7 +158,7 @@ const Content = () => {
 					account?.platform === "polkadot" &&
 					recipient?.platform === "polkadot" && (
 						<SubmitTxDot
-							chainId={APPKIT_CHAIN_ID_TO_DOT_CHAIN_ID[network.id]}
+							chainId={CHAIN_ID_TO_DOT_CHAIN_ID[network.id]}
 							account={account}
 							recipient={recipient}
 						/>
@@ -337,7 +337,7 @@ const SubmitTxDot: FC<{
 
 	const blockExplorerUrl = useMemo(() => {
 		if (!txStatus?.txHash) return null;
-		const chain = APPKIT_CHAINS.find((c) => c.id === chainId);
+		const chain = NETWORKS.find((c) => c.id === chainId);
 		if (!chain) return null;
 
 		const blockExplorer = chain.blockExplorers?.default;
@@ -428,21 +428,21 @@ const useDefaultNetworkId = () => {
 			throw new Error("No platforms configured in KheopskitConfig");
 
 		if (config.platforms.some((p) => p.platform === "polkadot")) {
-			const polkadotChains = APPKIT_CHAINS.filter(isPolkadotNetwork);
+			const polkadotChains = NETWORKS.filter(isPolkadotNetwork);
 			if (!polkadotChains.length)
 				throw new Error("No Polkadot chains configured in KheopskitConfig");
 			return polkadotChains[0].id;
 		}
 
 		if (config.platforms.some((p) => p.platform === "ethereum")) {
-			const ethereumChains = APPKIT_CHAINS.filter(isEthereumNetwork);
+			const ethereumChains = NETWORKS.filter(isEthereumNetwork);
 			if (!ethereumChains.length)
 				throw new Error("No Ethereum chains configured in KheopskitConfig");
 			if (ethereumChains.length === 1) return ethereumChains[0].id;
 		}
 
 		if (config.platforms.some((p) => p.platform === "solana")) {
-			const solanaChains = APPKIT_CHAINS.filter(isSolanaNetwork);
+			const solanaChains = NETWORKS.filter(isSolanaNetwork);
 			if (solanaChains.length) return solanaChains[0].id;
 		}
 

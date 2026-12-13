@@ -73,7 +73,6 @@ const getWalletConnectAccounts$ = (
 	getWalletConnectSessionAccounts$({
 		wallet,
 		platform: "solana",
-		namespace: "solana",
 		cacheKey: `accounts:${wallet.id}:solana:${chain}`,
 		buildAccounts: (provider) => {
 			const session = provider.session;

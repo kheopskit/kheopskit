@@ -13,7 +13,7 @@ When the playground loads, the Wallets table lists every wallet that Kheopskit d
 
 ## How to get to it (user POV)
 
-- Open the playground root `/`. The `Wallets` card ("Lists all wallets installed on your browser") is the first block.
+- Open the playground root `/`. The `Wallets` card ("Connect a mobile wallet or browser extension") is the first block.
 
 ## Driving it with run.sh
 
@@ -21,11 +21,11 @@ Preconditions:
 
 - A fresh context with the mock wallets injected. The `test` fixture does this.
 
-- **Load.** Run `await page.goto("/")`. The heading `/Kheopskit Playground/` and the text `Lists all wallets installed on your browser` are visible.
+- **Load.** Run `await page.goto("/")`. The heading `/Kheopskit Playground/` and the text `Connect a mobile wallet or browser extension` are visible.
 - **Polkadot row.** Run `walletsTable(page).getByRole("row", { name: /mock-polkadot-wallet/ })`. The row is visible, contains `polkadot`, and has a `Connect` button.
 - **Ethereum row.** Use the row name `/Mock Ethereum Wallet/`. The row contains `ethereum` and a blue icon.
 - **Solana row.** Use the row name `/Mock Solana Wallet/`. The row contains `solana` and a purple icon.
-- **Settled.** Wait for `page.getByText("Looking for wallets…")` to be hidden. The WalletConnect row joins after the injected rows, once AppKit loads.
+- **Settled.** Wait for `page.getByText("Looking for wallets…")` to be hidden. The WalletConnect row joins after the injected rows, once Universal Provider loads.
 - **WalletConnect row.** Use the row name `/WalletConnect/`. When `walletConnectConfigured` is `true`, its first cell is `—`. Otherwise the row count is `0`.
 - **Counts.** Every row has a cell with exact text `0`: `row.getByRole("cell", { name: "0", exact: true })`.
 - **Proof.** After the settled step, run `snap(page, testInfo, "01-discovered")`. The ARIA snapshot lists three rows, four with a WalletConnect project ID.
@@ -47,4 +47,4 @@ Preconditions:
 - `Looking for wallets…` is still visible when a default `page.goto` returns, because discovery ends 1100 ms after `load`. To see the page before `load`, navigate with `{ waitUntil: "commit" }`.
 - The Polkadot mock has no icon. Its row name is the extension key `mock-polkadot-wallet`, not a display name.
 - On the real-wallet path, the list reflects the extensions installed in the user's Chrome. Assert only on wallets you know are there.
-- Clicking `Connect` on the WalletConnect row opens the AppKit modal and needs a phone wallet. It is not provable on the mock path.
+- Clicking `Connect` on the WalletConnect row opens the pairing dialog. A mobile wallet can scan the QR code or open the link directly on a touch device.

@@ -52,7 +52,12 @@ import type {
 	createFakePolkadotExtension,
 	createMemoryStorage,
 } from "@kheopskit/core/testing";
-import type { walletConnect } from "@kheopskit/core/walletconnect";
+import type {
+	WALLET_CONNECT_ICON,
+	WalletConnectNetwork,
+	WalletConnectPairing,
+	walletConnect,
+} from "@kheopskit/core/walletconnect";
 import type {
 	createKheopskit,
 	useAccount,
@@ -61,6 +66,7 @@ import type {
 	useWallet,
 	useWallets,
 } from "@kheopskit/react";
+import type { WalletConnectDialog } from "@kheopskit/react/walletconnect";
 
 /** `0 extends 1 & T` holds only for `any`. */
 type NotAny<T> = 0 extends 1 & T ? false : true;
@@ -247,15 +253,15 @@ export const solanaSigner = (account: SolanaAccount) => {
 	return narrowed;
 };
 
-export const walletConnectAppKit = (wallet: WalletConnectWallet) => {
-	// @ts-expect-error a placeholder has no appKit
-	wallet.appKit.getAccount("eip155");
+export const walletConnectProvider = (wallet: WalletConnectWallet) => {
+	// @ts-expect-error a placeholder has no provider
+	wallet.provider.session;
 	if (wallet.isPlaceholder) return;
-	return wallet.appKit.getAccount("eip155");
+	return wallet.provider.session;
 };
-export type PlaceholderAppKitIsAbsent = Expect<
+export type PlaceholderProviderIsAbsent = Expect<
 	Equal<
-		Extract<WalletConnectWallet, { isPlaceholder: true }>["appKit"],
+		Extract<WalletConnectWallet, { isPlaceholder: true }>["provider"],
 		undefined
 	>
 >;
@@ -281,7 +287,17 @@ export type SignRawReturnsHex = Expect<
 	Equal<ReturnType<Present<PolkadotAccount["signRaw"]>>, Promise<`0x${string}`>>
 >;
 export type WalletConnectIsTyped = Expect<
-	NoneAny<[typeof walletConnect, ReturnType<typeof walletConnect>]>
+	NoneAny<
+		[
+			typeof walletConnect,
+			ReturnType<typeof walletConnect>,
+			ReturnType<typeof walletConnect>["pairing$"],
+			WalletConnectNetwork,
+			WalletConnectPairing,
+			typeof WALLET_CONNECT_ICON,
+			typeof WalletConnectDialog,
+		]
+	>
 >;
 export const rawWalletConnectOptions: KheopskitConfig["walletConnect"] = {
 	// @ts-expect-error raw WalletConnect options are no longer a valid config value

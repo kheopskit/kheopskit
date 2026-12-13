@@ -75,20 +75,19 @@ const walletConnectWalletListing = (address: string) =>
 		isConnected: true,
 		connect: vi.fn(),
 		disconnect: vi.fn(),
-		appKit: {
-			getProvider: vi.fn(() => ({
-				session: {
-					topic: "t",
-					namespaces: {
-						polkadot: { accounts: [`polkadot:${GENESIS}:${address}`] },
-					},
+		networks: [{ caipNetworkId: `polkadot:${GENESIS}` }],
+		provider: {
+			session: {
+				topic: "t",
+				namespaces: {
+					polkadot: { accounts: [`polkadot:${GENESIS}:${address}`] },
 				},
-				client: { request: vi.fn() },
-				on: vi.fn(),
-				off: vi.fn(),
-			})),
-			getCaipNetworks: vi.fn(() => [{ caipNetworkId: `polkadot:${GENESIS}` }]),
-		} as unknown as WalletConnectWallet["appKit"],
+			},
+			client: { request: vi.fn() },
+			on: vi.fn(),
+			off: vi.fn(),
+			request: vi.fn(),
+		},
 	}) as WalletConnectWallet;
 
 it("builds the signer with the detected factory and passes ecdsa for ethereum accounts", async () => {

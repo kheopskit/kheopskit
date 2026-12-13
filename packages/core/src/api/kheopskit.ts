@@ -262,7 +262,7 @@ export const kheopskitRun$ = <
 				shareReplay({ bufferSize: 1, refCount: true }),
 			);
 
-		// AppKit restores a cached WalletConnect session on its own and reports
+		// Universal Provider restores a cached WalletConnect session on its own and reports
 		// nothing until it has; an injected wallet reports its attempt from its
 		// first emission.
 		const hydratingStatus = (

@@ -1,7 +1,7 @@
 {
 	"name": "@kheopskit/core",
 	"version": "6.0.6",
-	"description": "Framework-agnostic wallet and account discovery for Polkadot, Ethereum and Solana dapps. Upgrading from v5? Read MIGRATING_TO_V6.md, shipped in this package.",
+	"description": "Framework-agnostic wallet and account discovery for Polkadot, Ethereum and Solana dapps. Upgrading from v6? Read MIGRATING_TO_V7.md, shipped in this package.",
 	"private": false,
 	"sideEffects": false,
 	"files": [
@@ -9,6 +9,7 @@
 		"README.md",
 		"MIGRATING_TO_V4.md",
 		"MIGRATING_TO_V6.md",
+		"MIGRATING_TO_V7.md",
 		"CHANGELOG.md"
 	],
 	"main": "./dist/index.js",
@@ -105,19 +106,16 @@
 	},
 	"license": "ISC",
 	"peerDependencies": {
-		"@reown/appkit": ">=1.7.0",
 		"@solana/kit": ">=6.0.0",
 		"@wallet-standard/app": ">=1.1.0",
 		"@wallet-standard/base": ">=1.1.0",
+		"@walletconnect/universal-provider": "^2.26.1",
 		"mipd": ">=0.0.7",
 		"polkadot-api": ">=2.0.0",
 		"rxjs": ">=7.8.0",
 		"viem": ">=2.0.0"
 	},
 	"peerDependenciesMeta": {
-		"@reown/appkit": {
-			"optional": true
-		},
 		"@solana/kit": {
 			"optional": true
 		},
@@ -125,6 +123,9 @@
 			"optional": true
 		},
 		"@wallet-standard/base": {
+			"optional": true
+		},
+		"@walletconnect/universal-provider": {
 			"optional": true
 		},
 		"mipd": {
@@ -143,13 +144,13 @@
 		"lodash-es": "^4.18.1"
 	},
 	"devDependencies": {
-		"@reown/appkit": "^2.0.0",
 		"@solana/kit": "^8.6.0",
 		"@solana/wallet-standard-features": "^1.5.0",
 		"@types/lodash-es": "^4.17.12",
 		"@wallet-standard/app": "^1.1.1",
 		"@wallet-standard/base": "^1.1.1",
 		"@wallet-standard/features": "^1.1.1",
+		"@walletconnect/universal-provider": "^2.26.1",
 		"mipd": "^0.0.7",
 		"polkadot-api": "^3.3.0",
 		"rxjs": "^7.8.2",

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
 import { AccessRevoked } from "../reconnect";
-import type { AppKitInstance } from "../types";
+import type { WalletConnectProvider } from "../types";
 import type { EthereumAccount, EthereumInjectedWallet } from "./types";
 
 // Valid Ethereum address for tests
@@ -69,7 +69,7 @@ const createMockInjectedWallet = (
 
 // The single platform-less WalletConnect connector, configured to carry the
 // eip155 namespace.
-const createMockAppKitWallet = (
+const createMockWalletConnectWallet = (
 	provider: ReturnType<typeof createMockProvider>,
 	overrides: Partial<LiveWalletConnectWallet> = {},
 ): LiveWalletConnectWallet => ({
@@ -82,22 +82,14 @@ const createMockAppKitWallet = (
 	isConnected: true,
 	connect: vi.fn(),
 	disconnect: vi.fn(),
-	appKit: {
-		// Empty on purpose: this AppKit instance is created with no native eip155
-		// adapter, so eip155 runs through the WalletConnect UniversalProvider and
-		// getAccount("eip155").allAccounts is ALWAYS empty. Accounts must come from
-		// session.namespaces. Keeping this empty is the regression guard for the
-		// WalletConnect 0-accounts bug — if the code starts reading allAccounts
-		// again, every appKit test below loses its accounts.
-		getAccount: vi.fn(() => ({ allAccounts: [] })),
-		getProvider: vi.fn(() => provider),
-	} as unknown as AppKitInstance,
+	provider: provider as unknown as WalletConnectProvider,
+	networks: [],
 	...overrides,
 });
 
 /**
  * Attaches a WalletConnect session to a mock provider. The eip155 accounts are
- * derived from `session.namespaces` (CAIP-10 strings), mirroring how the AppKit
+ * derived from `session.namespaces` (CAIP-10 strings), mirroring how the WalletConnect
  * path reads them at runtime. Returns the session so tests can mutate
  * `namespaces` and re-emit `accountsChanged`.
  */
@@ -793,7 +785,7 @@ describe("Ethereum chain ID tracking", () => {
 		});
 	});
 
-	describe("appKit wallet chainId", () => {
+	describe("WalletConnect wallet chainId", () => {
 		it("normalizes hex chainId from provider request", async () => {
 			const provider = createMockProvider();
 			setWalletConnectSession(provider);
@@ -803,7 +795,7 @@ describe("Ethereum chain ID tracking", () => {
 				return null;
 			});
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 
 			// The account surfaces immediately with the session-derived chain, then
@@ -819,7 +811,7 @@ describe("Ethereum chain ID tracking", () => {
 			expect(accounts[0]?.chainId).toBe(137);
 		});
 
-		it("updates chainId when appKit provider emits chainChanged", async () => {
+		it("updates chainId when WalletConnect provider emits chainChanged", async () => {
 			const provider = createMockProvider();
 			setWalletConnectSession(provider);
 
@@ -828,7 +820,7 @@ describe("Ethereum chain ID tracking", () => {
 				return null;
 			});
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 
 			const accounts$ = getEthereumAccounts$(of([wallet]));
@@ -843,7 +835,7 @@ describe("Ethereum chain ID tracking", () => {
 			expect(results[1]?.[0]?.chainId).toBe(137);
 		});
 
-		it("updates accounts when appKit provider emits accountsChanged", async () => {
+		it("updates accounts when WalletConnect provider emits accountsChanged", async () => {
 			const provider = createMockProvider();
 			// The session's eip155 namespace is read live on each change, so drive it
 			// through a session whose accounts list we mutate by reference.
@@ -855,7 +847,7 @@ describe("Ethereum chain ID tracking", () => {
 			});
 
 			const SECOND_ADDRESS = "0x1111111111111111111111111111111111111111";
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 
 			const { getEthereumAccounts$ } = await importAccounts();
 
@@ -887,7 +879,7 @@ describe("Ethereum chain ID tracking", () => {
 				return null;
 			});
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 
 			// The account surfaces immediately with the session-derived chain, then
@@ -903,7 +895,7 @@ describe("Ethereum chain ID tracking", () => {
 			expect(accounts[0]?.chainId).toBe(137);
 		});
 
-		it("surfaces appKit accounts even when eth_chainId rejects", async () => {
+		it("surfaces WalletConnect accounts even when eth_chainId rejects", async () => {
 			const provider = createMockProvider();
 			setWalletConnectSession(provider);
 
@@ -912,7 +904,7 @@ describe("Ethereum chain ID tracking", () => {
 				return null;
 			});
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 
 			// Regression: a rejecting eth_chainId must not strand the account list.
@@ -923,7 +915,7 @@ describe("Ethereum chain ID tracking", () => {
 			expect(accounts[0]?.chainId).toBe(1);
 		});
 
-		it("tears down appKit chain/account listeners on unsubscribe", async () => {
+		it("tears down WalletConnect chain/account listeners on unsubscribe", async () => {
 			const provider = createMockProvider();
 			setWalletConnectSession(provider);
 
@@ -932,7 +924,7 @@ describe("Ethereum chain ID tracking", () => {
 				return null;
 			});
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 
 			const sub = getEthereumAccounts$(of([wallet])).subscribe();
@@ -950,7 +942,7 @@ describe("Ethereum chain ID tracking", () => {
 		});
 	});
 
-	describe("appKit account derivation (WalletConnect 0-accounts regression)", () => {
+	describe("WalletConnect account derivation (WalletConnect 0-accounts regression)", () => {
 		const importAccounts = async () => {
 			const { clearAllCachedObservables } = await import(
 				"../../utils/getCachedObservable"
@@ -959,20 +951,13 @@ describe("Ethereum chain ID tracking", () => {
 			return import("./accounts");
 		};
 
-		// Regression: MetaMask mobile connected over WalletConnect showed
-		// "Disconnect" but no account, because the code read
-		// getAccount("eip155").allAccounts (always empty without a native eip155
-		// adapter) instead of the WalletConnect session. allAccounts is empty in
-		// every test here (see createMockAppKitWallet); accounts MUST come from
-		// session.namespaces.
 		it("lists the connected account from session namespaces", async () => {
 			const provider = createMockProvider();
 			setWalletConnectSession(provider);
 			provider.request.mockImplementation(async () => "0x1");
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			// Prove the source of truth is the session, not allAccounts.
-			expect(wallet.appKit.getAccount("eip155")?.allAccounts).toHaveLength(0);
 
 			const { getEthereumAccounts$ } = await importAccounts();
 			const accounts = await firstValueFrom(getEthereumAccounts$(of([wallet])));
@@ -990,7 +975,7 @@ describe("Ethereum chain ID tracking", () => {
 			]);
 			provider.request.mockImplementation(async () => "0x1");
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 			const accounts = await firstValueFrom(getEthereumAccounts$(of([wallet])));
 
@@ -1004,7 +989,7 @@ describe("Ethereum chain ID tracking", () => {
 			(provider as unknown as { off: typeof provider.removeListener }).off =
 				provider.removeListener;
 
-			const wallet = createMockAppKitWallet(provider);
+			const wallet = createMockWalletConnectWallet(provider);
 			const { getEthereumAccounts$ } = await importAccounts();
 			const accounts = await firstValueFrom(getEthereumAccounts$(of([wallet])));
 

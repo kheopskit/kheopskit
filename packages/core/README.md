@@ -3,7 +3,7 @@
 Framework-agnostic core for
 [Kheopskit](https://github.com/kheopskit/kheopskit). It lists wallets and
 accounts across Polkadot, Ethereum and Solana, with injected wallets and
-WalletConnect (Reown AppKit).
+WalletConnect.
 
 For React, use
 [`@kheopskit/react`](https://www.npmjs.com/package/@kheopskit/react). Full
@@ -20,6 +20,8 @@ https://github.com/kheopskit/kheopskit.
 > one pipeline per app through `createKheopskit`. See
 > [MIGRATING_TO_V6.md](./MIGRATING_TO_V6.md).
 
+> **Upgrading from v6?** Follow the [WalletConnect migration guide](./MIGRATING_TO_V7.md).
+
 ## Install
 
 `rxjs` is always required. Every platform SDK (and WalletConnect) is an
@@ -31,62 +33,33 @@ pnpm add @kheopskit/core rxjs
 pnpm add polkadot-api                                            # Polkadot
 pnpm add viem mipd                                               # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
-pnpm add @reown/appkit                                           # WalletConnect (optional)
+pnpm add @walletconnect/universal-provider                       # WalletConnect (optional)
 ```
 
 A Polkadot-only dapp that doesn't use WalletConnect installs none of the
-Ethereum/Solana SDKs nor `@reown/appkit`, and none of their code is bundled.
+Ethereum/Solana SDKs nor `@walletconnect/universal-provider`, and none of their code is bundled.
 
-WalletConnect is a plugin from its own entry point, so only a dapp that imports
-`@kheopskit/core/walletconnect` bundles AppKit:
+Only apps that import the WalletConnect plugin bundle the provider.
+Subscribe to pairing updates to display a QR code or mobile link.
 
 ```ts
 import { createKheopskit } from "@kheopskit/core";
 import { polkadot } from "@kheopskit/core/polkadot";
 import { walletConnect } from "@kheopskit/core/walletconnect";
-import { defineChain } from "@reown/appkit/networks";
 
-const polkadotNetwork = defineChain({
-  id: "91b171bb158e2d3848fa23a9f1c25182",
-  name: "Polkadot",
-  nativeCurrency: { name: "Polkadot", symbol: "DOT", decimals: 10 },
-  rpcUrls: { default: { http: ["https://rpc.polkadot.io"] } },
-  chainNamespace: "polkadot",
-  caipNetworkId: "polkadot:91b171bb158e2d3848fa23a9f1c25182",
+const connector = walletConnect({
+  projectId: "<your WalletConnect project ID>",
+  metadata: { name: "My Dapp", description: "", url: "https://my.dapp", icons: [] },
+  networks: [{ caipNetworkId: "polkadot:91b171bb158e2d3848fa23a9f1c25182" }],
 });
 
 export const { kheopskit$ } = createKheopskit({
   platforms: [polkadot()],
-  walletConnect: walletConnect({
-    projectId: "<your Reown project id>",
-    metadata: { name: "My Dapp", description: "", url: "https://my.dapp", icons: [] },
-    networks: [polkadotNetwork],
-  }),
+  walletConnect: connector,
 });
+
+const subscription = connector.pairing$.subscribe(renderPairing);
 ```
-
-`appKitOptions` passes any other
-[`createAppKit` option](https://docs.reown.com/appkit/javascript/core/options)
-to AppKit as-is. For example, to feature wallets that Reown's registry does not
-list for your chain and turn analytics off:
-
-```ts
-walletConnect({
-  projectId,
-  metadata,
-  networks,
-  appKitOptions: {
-    featuredWalletIds: ["<wallet id>"],
-    features: { analytics: false },
-  },
-});
-```
-
-kheopskit sets `projectId`, `metadata`, `networks`, `themeMode`,
-`themeVariables` and `universalProviderConfigOverride` itself. `appKitOptions`
-does not accept those keys, and kheopskit's values win if one gets through
-untyped. `allWallets` defaults to `"HIDE"`,
-and `appKitOptions` can override it.
 
 ## Usage
 
@@ -236,7 +209,7 @@ With nothing cached, or with `hydrationGracePeriod: 0`, `isHydrating` is
 Items restored from the cache are placeholders, flagged `isPlaceholder: true`.
 Each platform type is a union on that flag. A placeholder has no SDK handle
 (`txCreator`, `polkadotSigner`, `signRaw`, `client`, `signer`, `getSigner`,
-`provider`, `extension`, `wallet`, `appKit`, `sourceId`), so the compiler makes
+`provider`, `extension`, `wallet`, `networks`, `sourceId`), so the compiler makes
 you narrow before you sign:
 
 ```ts
@@ -397,7 +370,7 @@ without `standard:connect`). The next attempt clears it, and so does a
 `disconnect()` on an injected wallet. An aborted attempt sets nothing. With
 `debug: true`, a failed reconnect is logged with `console.debug`.
 
-The WalletConnect connector is not governed by `autoReconnect`. AppKit restores
+The WalletConnect connector is not governed by `autoReconnect`. Universal Provider restores
 its own session on load, and the connector hydrates `connecting` while it does.
 
 ### Connect and disconnect
@@ -487,9 +460,9 @@ of these refusals also maps to `USER_REJECTED`. Refused live in Talisman, a
 connect rejects with the message `[kheopskit] the user rejected the connect
 request of wallet polkadot:talisman` and the Talisman error as `cause`.
 
-The WalletConnect connector differs. Its `connect()` opens the AppKit modal
-and resolves once it is open, `isConnected` follows when the user approves a
-session, and `signal` is accepted for signature compatibility only.
+The WalletConnect connector differs. Its `connect()` starts pairing and resolves before approval.
+The pairing UI follows `pairing$` and `isConnected` reflects the approved session.
+Use the pairing’s `cancel()` action to dismiss it.
 
 #### Accounts
 
@@ -586,7 +559,7 @@ the wallets the user connected, each cached wallet's id, name, type and
 connected flag, and each cached account's address, name, wallet, chain id,
 Polkadot key type and platform. Apart from the wallet icons in
 `kheopskit-icons`, kheopskit stores nothing else. With the `walletConnect()`
-plugin, Reown AppKit keeps its own session data in the browser.
+plugin, Universal Provider keeps its own session data in the browser.
 
 Data written before v6 stored `remembered` as `autoReconnect`. The store reads
 that field as `remembered` and drops it on the next write. A storage write that
@@ -718,7 +691,7 @@ extension. It has no test-runner dependency, so it works with vitest and jest.
   `DEFAULT_HYDRATION_TIMEOUT_MS` let a test advance fake timers past
   kheopskit's timings instead of copying the numbers. `DISCOVERY_WINDOW_MS`
   counts from `load` or from subscribe, whichever is later, and the
-  `walletConnect()` plugin can hold discovery longer, until AppKit answers.
+  `walletConnect()` plugin can hold discovery longer, until Universal Provider answers.
 
 A vitest test that seeds a remembered wallet and checks that it reconnects:
 

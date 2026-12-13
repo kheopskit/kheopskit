@@ -5,12 +5,6 @@ import type { KheopskitError } from "./errors";
 
 export type WalletPlatform = "polkadot" | "ethereum" | "solana";
 
-/**
- * Minimal structural view of a WalletConnect `UniversalProvider`, the subset
- * kheopskit reads. Declared locally so core never depends on
- * `@walletconnect/universal-provider`. The concrete instance comes from
- * `@reown/appkit` at runtime.
- */
 export type WalletConnectProvider = {
 	session?: {
 		topic: string;
@@ -24,24 +18,28 @@ export type WalletConnectProvider = {
 			request: { method: string; params: unknown };
 		}): Promise<T>;
 	};
-	request(args: { method: string; params?: unknown }): Promise<unknown>;
+	request(
+		args: { method: string; params?: unknown },
+		chainId?: string,
+	): Promise<unknown>;
 	on(event: string, listener: (...args: unknown[]) => void): void;
 	off(event: string, listener: (...args: unknown[]) => void): void;
 };
 
-/**
- * Minimal structural view of the Reown AppKit instance, the subset kheopskit's
- * account factories use. Exposed as the `appKit` escape hatch on AppKit wallets;
- * cast it to `@reown/appkit`'s `AppKit` type for the full API. Declared locally
- * so core never depends on `@reown/appkit`'s types (it's an optional peer).
- */
-export type AppKitInstance = {
-	getProvider<T = WalletConnectProvider>(namespace: string): T | undefined;
-	getAccount(
-		namespace: string,
-	): { allAccounts: { address: string }[] } | undefined;
-	getCaipNetworks(namespace: string): { caipNetworkId?: string }[];
+export type WalletConnectNetwork = {
+	caipNetworkId: `${"polkadot" | "eip155" | "solana"}:${string}`;
+	rpcUrl?: string;
 };
+
+export type WalletConnectPairing =
+	| { status: "connecting"; cancel: () => void }
+	| { status: "pending"; uri: string; cancel: () => void }
+	| {
+			status: "error";
+			reason: "expired" | "rejected" | "unsupported" | "unavailable";
+			retry: () => void;
+			cancel: () => void;
+	  };
 
 export type WalletType = "injected" | "walletconnect";
 
@@ -237,33 +235,24 @@ type LiveWalletConnectWallet = {
 	 * `["ethereum"]`, or `["polkadot", "ethereum"]`).
 	 */
 	platforms: WalletPlatform[];
-	/**
-	 * Raw Reown AppKit instance, exposed as an escape hatch for advanced use
-	 * (custom modal control, reading providers directly). Most consumers should
-	 * use `connect`/`disconnect` and the derived accounts instead.
-	 */
-	appKit: AppKitInstance;
-	/** The name AppKit reports for the paired wallet, `"WalletConnect"` when it reports none. */
+	provider: WalletConnectProvider;
+	networks: readonly WalletConnectNetwork[];
+	/** The name the provider reports for the paired wallet, `"WalletConnect"` when it reports none. */
 	name: string;
-	/** The icon AppKit reports for the paired wallet, the WalletConnect logo when it reports none. */
+	/** The icon the provider reports for the paired wallet, the WalletConnect logo when it reports none. */
 	icon: string;
 	/**
-	 * `connecting` while `connect()` opens the modal, `connected` while a
+	 * `connecting` while waiting for pairing, `connected` while a
 	 * session is live, `disconnected` otherwise. On a reload with a cached
-	 * session it is `connecting` until AppKit restores the session or hydration
+	 * session it is `connecting` until the provider restores the session or hydration
 	 * ends.
 	 */
 	status: WalletStatus;
-	/** The last `connect()` whose modal failed to open. Cleared by the next call. */
+	/** The built-in connector reports pairing failures through pairing$. */
 	error?: KheopskitError;
 	/** `status === "connected"`. */
 	isConnected: boolean;
-	/**
-	 * Opens the WalletConnect modal and resolves once it is open; `isConnected`
-	 * follows when the user approves a session. Unlike injected wallets, this
-	 * promise does not wait for the state to show the connector connected, and
-	 * `signal` is accepted for signature compatibility only.
-	 */
+	/** Starts pairing. Approval arrives separately through the wallet state. */
 	connect: (options?: ConnectOptions) => Promise<void>;
 	/** Ends the live session when there is one; resolves at once otherwise. */
 	disconnect: () => Promise<void>;
@@ -278,11 +267,11 @@ type LiveWalletConnectWallet = {
  * exactly one of these in `wallets`, discriminated by `type: "walletconnect"`.
  * Its accounts appear in `accounts`, each carrying its own `platform`.
  *
- * A placeholder (see {@link BaseWallet.isPlaceholder}) has no `appKit`.
+ * A placeholder (see {@link BaseWallet.isPlaceholder}) has no `provider`.
  */
 export type WalletConnectWallet =
 	| LiveWalletConnectWallet
-	| PlaceholderWallet<LiveWalletConnectWallet, "appKit">;
+	| PlaceholderWallet<LiveWalletConnectWallet, "provider" | "networks">;
 
 /**
  * The cached stand-in for a live item `T`: `isPlaceholder: true`, and the
@@ -339,11 +328,12 @@ export type WalletConnectMetadata = {
 /**
  * The WalletConnect connector for `config.walletConnect`. Create it with
  * `walletConnect()` from `@kheopskit/core/walletconnect`; that entry is the only
- * one that loads Reown AppKit.
+ * one that loads Universal Provider.
  */
 export type WalletConnectPlugin = {
 	readonly type: "walletconnect";
 	readonly metadata: WalletConnectMetadata;
+	readonly pairing$?: Observable<WalletConnectPairing | null>;
 	getWallet$(ctx: PlatformContext): Observable<WalletConnectWallet | null>;
 };
 
@@ -428,7 +418,7 @@ export type KheopskitConfig<
 	 * the markup diverges. It receives the {@link BaseWallet} fields only, so
 	 * key on `id`.
 	 *
-	 * The WalletConnect row is not governed by this option: AppKit restores its
+	 * The WalletConnect row is not governed by this option. The provider restores its
 	 * own session on load, and the row hydrates `connecting` while it does.
 	 *
 	 * Ethereum reads `eth_accounts` and Solana requests a silent connection.
@@ -565,7 +555,7 @@ export type KheopskitState<
 > = {
 	/**
 	 * Every discovered wallet, connected or not, then the WalletConnect
-	 * connector once AppKit has loaded, when `config.walletConnect` is set.
+	 * connector once the provider has loaded, when `config.walletConnect` is set.
 	 * While `isHydrating` is `true`, also the cached placeholders. Sorted by
 	 * platform (Polkadot, Ethereum, Solana, WalletConnect), then Talisman
 	 * first, then by name.

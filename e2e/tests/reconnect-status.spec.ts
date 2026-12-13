@@ -1,6 +1,6 @@
 import path from "node:path";
-// Raw Playwright (not ../fixtures): the production builds initialise WalletConnect
-// AppKit, which logs to the console in a headless run; this spec only reads the
+// Raw Playwright (not ../fixtures): the production builds initialise
+// WalletConnect, which logs to the console in a headless run; this spec only reads the
 // row's button label.
 import { expect, type Page, test } from "@playwright/test";
 import { BUTTON_RECORDER, buttonSequence } from "../buttonRecorder";

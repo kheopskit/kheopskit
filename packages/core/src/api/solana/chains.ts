@@ -31,8 +31,7 @@ export const isSolanaChainId = (value: unknown): value is SolanaChainId =>
  * Maps Wallet Standard chain ids to the CAIP-2 chain ids used by WalletConnect.
  *
  * CAIP-2 ids use the first 32 characters of the cluster's genesis hash as the
- * reference. The values below match `@reown/appkit/networks` (solana,
- * solanaDevnet, solanaTestnet), which is what AppKit puts in session namespaces.
+ * reference.
  *
  * `localnet` has no canonical CAIP-2 id and cannot be used over WalletConnect.
  */

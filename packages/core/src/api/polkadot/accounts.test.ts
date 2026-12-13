@@ -8,7 +8,7 @@ import {
 } from "../../testing/fakePolkadotExtension";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
-import type { AppKitInstance } from "../types";
+import type { WalletConnectProvider } from "../types";
 import { getPolkadotAccounts$ } from "./accounts";
 import type {
 	PolkadotInjected,
@@ -306,10 +306,10 @@ describe("getPolkadotAccounts$", () => {
 		},
 	);
 
-	describe("appKit (WalletConnect) wallets", () => {
+	describe("WalletConnect wallets", () => {
 		const GENESIS = "91b171bb158e2d3848fa23a9f1c25182";
 
-		const createMockAppKitWallet = (accounts: string[]) => {
+		const createMockWalletConnectWallet = (accounts: string[]) => {
 			const listeners = new Map<string, Set<(props?: unknown) => void>>();
 			const provider = {
 				session: {
@@ -347,16 +347,8 @@ describe("getPolkadotAccounts$", () => {
 				isConnected: true,
 				connect: vi.fn(),
 				disconnect: vi.fn(),
-				appKit: {
-					getProvider: vi.fn(() => provider),
-					getCaipNetworks: vi.fn(() => [
-						{ caipNetworkId: `polkadot:${GENESIS}` },
-					]),
-					// Empty on purpose: AppKit has no native polkadot adapter, so
-					// getAccount("polkadot").allAccounts is always empty. Accounts must
-					// come from session.namespaces (WalletConnect 0-accounts regression).
-					getAccount: vi.fn(() => ({ allAccounts: [] })),
-				} as unknown as AppKitInstance,
+				provider: provider as unknown as WalletConnectProvider,
+				networks: [{ caipNetworkId: `polkadot:${GENESIS}` }],
 			} as LiveWalletConnectWallet;
 			return { wallet, provider };
 		};
@@ -367,7 +359,7 @@ describe("getPolkadotAccounts$", () => {
 			);
 			clearAllCachedObservables();
 
-			const { wallet, provider } = createMockAppKitWallet([
+			const { wallet, provider } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 			]);
 
@@ -386,20 +378,15 @@ describe("getPolkadotAccounts$", () => {
 			expect(results[1]).toHaveLength(2);
 		});
 
-		// Regression: AppKit has no native polkadot adapter, so
-		// getAccount("polkadot").allAccounts is always empty — accounts MUST be
-		// derived from the WalletConnect session (the "0 accounts over
-		// WalletConnect" bug). The mock keeps allAccounts empty to lock this in.
-		it("lists accounts from session namespaces though allAccounts is empty", async () => {
+		it("lists accounts from session namespaces", async () => {
 			const { clearAllCachedObservables } = await import(
 				"../../utils/getCachedObservable"
 			);
 			clearAllCachedObservables();
 
-			const { wallet } = createMockAppKitWallet([
+			const { wallet } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 			]);
-			expect(wallet.appKit.getAccount("polkadot")?.allAccounts).toHaveLength(0);
 
 			const accounts = await firstValueFrom(
 				getPolkadotAccounts$(of([wallet]), ["sr25519"]),
@@ -417,7 +404,7 @@ describe("getPolkadotAccounts$", () => {
 			clearAllCachedObservables();
 
 			const OTHER_GENESIS = "b0a8d493285c2df73290dfb7e61f870f";
-			const { wallet } = createMockAppKitWallet([
+			const { wallet } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 				`polkadot:${OTHER_GENESIS}:${ALICE}`,
 			]);
@@ -436,12 +423,10 @@ describe("getPolkadotAccounts$", () => {
 			);
 			clearAllCachedObservables();
 
-			const { wallet } = createMockAppKitWallet([
+			const { wallet } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 			]);
-			(
-				wallet.appKit.getProvider as unknown as ReturnType<typeof vi.fn>
-			).mockReturnValue({ session: undefined });
+			wallet.provider.session = undefined;
 
 			const accounts = await firstValueFrom(
 				getPolkadotAccounts$(of([wallet]), ["sr25519"]),
@@ -456,7 +441,7 @@ describe("getPolkadotAccounts$", () => {
 			);
 			clearAllCachedObservables();
 
-			const { wallet } = createMockAppKitWallet([
+			const { wallet } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 			]);
 
@@ -474,7 +459,7 @@ describe("getPolkadotAccounts$", () => {
 			);
 			clearAllCachedObservables();
 
-			const { wallet, provider } = createMockAppKitWallet([
+			const { wallet, provider } = createMockWalletConnectWallet([
 				`polkadot:${GENESIS}:${ALICE}`,
 			]);
 			provider.client.request.mockResolvedValue({ signature: "0xabcd" });
@@ -508,14 +493,11 @@ describe("getPolkadotAccounts$", () => {
 				);
 				clearAllCachedObservables();
 
-				const { wallet, provider } = createMockAppKitWallet(sessionAccounts);
-				(
-					wallet.appKit.getCaipNetworks as unknown as ReturnType<typeof vi.fn>
-				).mockReturnValue(
-					configuredGeneses.map((genesis) => ({
-						caipNetworkId: `polkadot:${genesis}`,
-					})),
-				);
+				const { wallet, provider } =
+					createMockWalletConnectWallet(sessionAccounts);
+				wallet.networks = configuredGeneses.map((genesis) => ({
+					caipNetworkId: `polkadot:${genesis}` as const,
+				}));
 				provider.client.request.mockResolvedValue({ signature: "0xabcd" });
 
 				const accounts = await firstValueFrom(

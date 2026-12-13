@@ -15,7 +15,7 @@ export type KheopskitErrorCode =
 	 * subscription that had already ended, in which case the call rejects
 	 * without asking the platform and without changing the remembered list. A
 	 * placeholder's `connect()` rejects the same way, its `disconnect()`
-	 * resolves, and the WalletConnect connector still calls AppKit.
+	 * resolves, and the WalletConnect connector still calls Universal Provider.
 	 */
 	| "ABORTED"
 	/** The user refused the wallet's connect prompt. `cause` holds the platform error. */

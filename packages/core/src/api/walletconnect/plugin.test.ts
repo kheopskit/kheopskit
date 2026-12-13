@@ -1,860 +1,439 @@
-import { firstValueFrom, of } from "rxjs";
+import { EventEmitter } from "node:events";
+import { firstValueFrom, of, Subscription } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearAllCachedObservables } from "../../utils/getCachedObservable";
-import { WALLET_CONNECT_WALLET_ID } from "../../utils/WalletId";
+import { kheopskitRun$ } from "../kheopskit";
+import { polkadot } from "../polkadot/plugin";
+import { createKheopskitStore } from "../store";
 import type {
-	KheopskitPlatform,
 	KheopskitState,
 	PlatformContext,
+	WalletConnectPairing,
 	WalletConnectProvider,
 	WalletConnectWallet,
 } from "../types";
-import type { WalletConnectOptions } from "./plugin";
+import { pairingNamespaces } from "./networks";
+import { type WalletConnectOptions, walletConnect } from "./plugin";
 
 const options: WalletConnectOptions = {
 	projectId: "test",
 	metadata: { name: "Test Dapp", description: "", url: "", icons: [] },
-	networks: [{}],
+	networks: [
+		{ caipNetworkId: "polkadot:dot" },
+		{ caipNetworkId: "eip155:1", rpcUrl: "https://rpc.example.com" },
+		{ caipNetworkId: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" },
+	],
 };
 
 const ctx = { config: { debug: false } } as PlatformContext;
-
-const ADDRESS_A = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
-const ADDRESS_B = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty";
-
-const providerWithSession = (
-	namespace: string,
-	metadata?: { name: string; icons: string[] },
-) => ({
-	session: {
-		topic: "topic",
-		namespaces: { [namespace]: { accounts: [`${namespace}:chain:address`] } },
-		peer: metadata && { metadata },
-	},
+const alice = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
+const bob = "5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty";
+type Session = NonNullable<WalletConnectProvider["session"]>;
+const deferredSession = () => {
+	let resolve: (value: Session) => void = () => {};
+	let reject: (error: unknown) => void = () => {};
+	const promise = new Promise<Session>((accept, fail) => {
+		resolve = accept;
+		reject = fail;
+	});
+	return { promise, resolve, reject };
+};
+const session = (name = "Nova", address = alice): Session => ({
+	topic: name,
+	namespaces: { polkadot: { accounts: [`polkadot:dot:${address}`] } },
+	peer: { metadata: { name, icons: [name ? `icon:${name}` : ""] } },
 });
 
-describe("walletConnect().getWallet$ when @reown/appkit is unavailable", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
+const init = vi.hoisted(() => vi.fn());
+vi.mock("@walletconnect/universal-provider", () => ({
+	UniversalProvider: { init },
+}));
+
+const createProvider = (initial?: Session) => {
+	const provider = Object.assign(new EventEmitter(), {
+		session: initial,
+		namespaces: initial?.namespaces,
+		client: {
+			request: vi.fn(),
+			session: { keys: [] as string[] },
+			proposal: { getAll: vi.fn(() => [{ id: 123, pairingTopic: "first" }]) },
+			core: {
+				expirer: { set: vi.fn() },
+				relayer: Object.assign(new EventEmitter(), { connected: true }),
+				pairing: { disconnect: vi.fn(async () => {}) },
+			},
+		},
+		connect: vi.fn<() => Promise<Session>>(),
+		disconnect: vi.fn(async () => {
+			provider.session = undefined;
+		}),
 	});
+	init.mockResolvedValue(provider);
+	return provider;
+};
 
-	it("degrades to no connector and logs an error (optional peer dep missing)", async () => {
-		vi.resetModules();
-		// Simulate @reown/appkit not being installed: the dynamic import rejects.
-		vi.doMock("@reown/appkit/core", () => {
-			throw new Error("Cannot find module '@reown/appkit/core'");
-		});
-		const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+let subscriptions = new Subscription();
+afterEach(() => {
+	subscriptions.unsubscribe();
+	subscriptions = new Subscription();
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+	init.mockReset();
+	clearAllCachedObservables();
+});
 
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
+const observe = async (initial?: Session) => {
+	const provider = createProvider(initial);
+	const connector = walletConnect(options);
+	let current: WalletConnectWallet | null = null;
+	let pairing: WalletConnectPairing | null = null;
+	subscriptions.add(
+		connector.pairing$.subscribe((value) => {
+			pairing = value;
+		}),
+	);
+	subscriptions.add(
+		connector.getWallet$(ctx).subscribe((value) => {
+			current = value;
+		}),
+	);
+	const wallet = () => {
+		if (!current) throw Error("missing wallet");
+		return current;
+	};
+	await vi.waitFor(() => expect(current).toBeTruthy());
+	return { provider, wallet, pairing: () => pairing };
+};
 
-		const result = await firstValueFrom(walletConnect(options).getWallet$(ctx));
-
-		expect(result).toBeNull();
-		expect(errorSpy).toHaveBeenCalledWith(
-			expect.stringContaining("@reown/appkit"),
+describe("WalletConnect", () => {
+	it("limits requests to configured namespaces and keeps method permissions and legacy Solana IDs", () => {
+		const result = pairingNamespaces(options.networks);
+		expect(result.eip155?.rpcMap).toEqual({ "1": "https://rpc.example.com" });
+		expect(result.eip155?.methods).toEqual(
+			expect.arrayContaining([
+				"personal_sign",
+				"eth_signTypedData",
+				"wallet_addEthereumChain",
+				"wallet_sendCalls",
+			]),
+		);
+		expect(result.solana?.chains).toEqual([
+			"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+			"solana:4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZ",
+		]);
+		expect(
+			Object.keys(pairingNamespaces([{ caipNetworkId: "polkadot:dot" }])),
+		).toEqual(["polkadot"]);
+		expect(() => pairingNamespaces([])).toThrow(/at least one/);
+		expect(() => pairingNamespaces([{ caipNetworkId: "eip155:abc" }])).toThrow(
+			/Invalid/,
+		);
+	});
+	it("does not block injected wallets when provider initialization fails", async () => {
+		init.mockRejectedValueOnce(new Error("unavailable"));
+		const error = vi.spyOn(console, "error").mockImplementation(() => {});
+		expect(
+			await firstValueFrom(walletConnect(options).getWallet$(ctx)),
+		).toBeNull();
+		expect(error).toHaveBeenCalledWith(
+			expect.stringContaining("@walletconnect/universal-provider"),
 			expect.anything(),
 		);
-
-		resetAppKitCache();
 	});
-});
-
-describe("walletConnect().getWallet$ disconnect", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
+	it("uses a single proposal, then lists only the approved platforms and peer", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const approval = deferredSession();
+		provider.connect.mockReturnValue(approval.promise);
+		expect(wallet()).toMatchObject({
+			name: "WalletConnect",
+			platforms: [],
+			status: "disconnected",
+			icon: expect.stringMatching(/^data:image/),
+		});
+		expect(init).toHaveBeenCalledWith({
+			projectId: "test",
+			metadata: options.metadata,
+		});
+		await wallet().connect();
+		await wallet().connect();
+		expect(wallet().status).toBe("connecting");
+		expect(provider.connect).toHaveBeenCalledExactlyOnceWith({
+			optionalNamespaces: pairingNamespaces(options.networks),
+		});
+		provider.emit("display_uri", "wc:test@2");
+		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:test@2" });
+		provider.session = session();
+		approval.resolve(provider.session);
+		await approval.promise;
+		expect(pairing()).toBeNull();
+		expect(wallet()).toMatchObject({
+			platforms: ["polkadot"],
+			status: "connected",
+			name: "Nova",
+			icon: "icon:Nova",
+		});
+		await wallet().connect();
+		expect(provider.connect).toHaveBeenCalledTimes(1);
+		await wallet().disconnect();
+		expect(provider.disconnect).toHaveBeenCalledOnce();
+		expect(wallet().isConnected).toBe(false);
 	});
-
-	it("awaits the underlying disconnect and drops cached accounts when the status flips to disconnected", async () => {
-		vi.resetModules();
-		const disconnect = vi.fn(() => Promise.resolve());
-		// Capture the providers callback so the test can drive connect/disconnect
-		// transitions, mirroring how AppKit reports them via subscribeProviders.
-		let emitProviders: (p: Record<string, unknown>) => void = () => {};
-		let providers: Record<string, unknown> = {};
-		const fakeAppKit = {
-			chainNamespaces: ["solana"],
-			getUniversalProvider: () => Promise.resolve(undefined),
-			getProvider: (namespace: string) => providers[namespace],
-			subscribeProviders: (cb: (p: Record<string, unknown>) => void) => {
-				emitProviders = (next) => {
-					providers = next;
-					cb(next);
-				};
-				emitProviders({ solana: providerWithSession("solana") });
-				return () => {};
-			},
-			open: vi.fn(() => Promise.resolve()),
-			disconnect,
-		};
-		vi.doMock("@reown/appkit/core", () => ({
-			createAppKit: () => fakeAppKit,
-		}));
-
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		const { getCachedObservable$, clearAllCachedObservables } = await import(
-			"../../utils/getCachedObservable"
-		);
-		resetAppKitCache();
-		clearAllCachedObservables();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		// Keep the stream subscribed so the status pipeline (and its disconnect
-		// cache-clearing) stays alive while we drive transitions.
+	it("restores one session, falls back to the logo for blank metadata, and tracks namespace changes", async () => {
+		const { provider, wallet } = await observe(session(""));
+		expect(wallet()).toMatchObject({
+			name: "WalletConnect",
+			icon: expect.stringMatching(/^data:image/),
+			status: "connected",
+		});
+		const next = session();
+		next.namespaces.eip155 = { accounts: ["eip155:1:address"] };
+		next.namespaces.solana = { accounts: ["solana:chain:address"] };
+		provider.session = next;
+		provider.emit("session_update");
+		expect(wallet().platforms).toEqual(["polkadot", "ethereum", "solana"]);
+		next.namespaces = { solana: next.namespaces.solana };
+		provider.emit("session_update");
+		expect(wallet().platforms).toEqual(["solana"]);
+		provider.session = undefined;
+		provider.emit("session_delete");
+		expect(wallet()).toMatchObject({
+			name: "WalletConnect",
+			platforms: [],
+			isConnected: false,
+		});
+	});
+	it("ignores restored namespaces outside the configuration", async () => {
+		createProvider(session());
+		const plugin = walletConnect({
+			...options,
+			networks: [{ caipNetworkId: "eip155:1" }],
+		});
+		expect(await firstValueFrom(plugin.getWallet$(ctx))).toMatchObject({
+			platforms: [],
+			isConnected: false,
+		});
+	});
+	it("lets the user pair again if the client has already removed the session", async () => {
+		const { provider, wallet } = await observe(session());
+		provider.disconnect.mockRejectedValueOnce(new Error("No matching key"));
+		await wallet().disconnect();
+		expect(wallet().status).toBe("disconnected");
+		expect(provider.session).toBeUndefined();
+		expect(provider.namespaces).toBeUndefined();
+		provider.connect.mockRejectedValueOnce({ code: 5100 });
+		await wallet().connect();
+		expect(provider.connect).toHaveBeenCalledOnce();
+	});
+	it("keeps the approvals when disconnect fails for a live session", async () => {
+		const live = session();
+		const { provider, wallet } = await observe(live);
+		provider.client.session.keys.push(live.topic);
+		provider.disconnect.mockRejectedValueOnce(new Error("Offline"));
+		await expect(wallet().disconnect()).rejects.toThrow("Offline");
+		expect(provider.session).toBe(live);
+		expect(provider.namespaces).toBe(live.namespaces);
+		expect(wallet().status).toBe("connected");
+	});
+	it("explains unsupported chains instead of blaming the network", async () => {
+		const { provider, wallet, pairing } = await observe();
+		provider.connect.mockRejectedValueOnce({ code: 5100 });
+		await wallet().connect();
+		expect(pairing()).toMatchObject({ status: "error", reason: "unsupported" });
+	});
+	it("keeps a usable code when the expiry timestamp is malformed", async () => {
+		const { provider, wallet, pairing } = await observe();
+		vi.useFakeTimers();
+		const approval = deferredSession();
+		provider.connect.mockReturnValue(approval.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2?expiryTimestamp=bad");
+		await vi.advanceTimersByTimeAsync(1);
+		expect(pairing()?.status).toBe("pending");
+		pairing()?.cancel();
+		approval.reject({ code: 5000 });
+	});
+	it("clears a cancelled pairing and disconnects a late approval", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const approval = deferredSession();
+		provider.connect.mockReturnValue(approval.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:test@2");
+		pairing()?.cancel();
+		expect(provider.client.core.pairing.disconnect).toHaveBeenCalledWith({
+			topic: "test",
+		});
+		expect(provider.listenerCount("display_uri")).toBe(0);
+		expect(pairing()).toBeNull();
+		provider.session = session();
+		approval.resolve(provider.session);
+		await approval.promise;
+		expect(provider.disconnect).toHaveBeenCalledOnce();
+		expect(wallet().status).toBe("disconnected");
+	});
+	it("never publishes a session cancelled while the provider is saving it", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const saving = deferredSession();
+		provider.connect.mockReturnValueOnce(saving.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2");
+		provider.session = session();
+		pairing()?.cancel();
+		const during = wallet().status;
+		saving.resolve(provider.session);
+		await vi.waitFor(() => expect(provider.session).toBeUndefined());
+		expect([during, wallet().status]).toEqual(["disconnected", "disconnected"]);
+	});
+	it("finishes discarding the old approval before the next session can take its place", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const saving = deferredSession();
+		const next = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(saving.promise)
+			.mockReturnValueOnce(next.promise);
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2");
+		pairing()?.cancel();
+		await wallet().connect();
+		expect(provider.connect).toHaveBeenCalledOnce();
+		expect(provider.client.core.expirer.set).toHaveBeenCalledWith(123, 0);
+		provider.session = session("Old");
+		saving.resolve(provider.session);
+		await vi.waitFor(() => expect(provider.connect).toHaveBeenCalledTimes(2));
+		expect(provider.session).toBeUndefined();
+		provider.emit("display_uri", "wc:next@2");
+		provider.session = session("New");
+		next.resolve(provider.session);
+		await next.promise;
+		expect(wallet()).toMatchObject({ name: "New", status: "connected" });
+		expect(provider.session?.topic).toBe("New");
+	});
+	it("never shows a cancelled code when the user retries before it arrives", async () => {
+		const { provider, wallet, pairing } = await observe();
+		const first = deferredSession();
+		const second = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise);
+		await wallet().connect();
+		pairing()?.cancel();
+		await wallet().connect();
+		provider.emit("display_uri", "wc:cancelled@2");
+		await Promise.resolve();
+		expect(pairing()?.status).toBe("connecting");
+		expect(provider.client.core.pairing.disconnect).toHaveBeenCalledWith({
+			topic: "cancelled",
+		});
+		first.reject({ code: 5000 });
+		await vi.waitFor(() => expect(provider.connect).toHaveBeenCalledTimes(2));
+		provider.emit("display_uri", "wc:current@2");
+		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:current@2" });
+		pairing()?.cancel();
+		second.reject({ code: 5000 });
+	});
+	it("starts a retry's timeout only after the old relay request finishes", async () => {
+		const { provider, wallet, pairing } = await observe();
+		vi.useFakeTimers();
+		const first = deferredSession();
+		const next = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(next.promise);
+		await wallet().connect();
+		await vi.advanceTimersByTimeAsync(20000);
+		const failed = pairing();
+		if (failed?.status !== "error") throw Error("expected timeout");
+		failed.retry();
+		await vi.advanceTimersByTimeAsync(40000);
+		first.reject(new Error("publish timed out"));
+		await vi.advanceTimersByTimeAsync(0);
+		expect(provider.connect).toHaveBeenCalledTimes(2);
+		provider.emit("display_uri", "wc:next@2");
+		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:next@2" });
+		pairing()?.cancel();
+		next.reject({ code: 5000 });
+	});
+	it("waits for the relay, expires, and lets a new attempt survive an old rejection", async () => {
+		const { provider, wallet, pairing } = await observe();
+		vi.useFakeTimers();
+		const first = deferredSession();
+		const second = deferredSession();
+		provider.connect
+			.mockReturnValueOnce(first.promise)
+			.mockReturnValueOnce(second.promise);
+		const relay = provider.client.core.relayer;
+		relay.connected = false;
+		await wallet().connect();
+		provider.emit("display_uri", "wc:first@2");
+		expect(pairing()?.status).toBe("connecting");
+		relay.connected = true;
+		relay.emit("relayer_connect");
+		expect(pairing()?.status).toBe("pending");
+		await vi.advanceTimersByTimeAsync(300000);
+		const expired = pairing();
+		if (expired?.status !== "error") throw Error("expected expiry");
+		expect(expired.reason).toBe("expired");
+		expired.retry();
+		first.reject({ code: 5000 });
+		await vi.advanceTimersByTimeAsync(0);
+		provider.emit("display_uri", "wc:second@2");
+		expect(pairing()).toMatchObject({ status: "pending", uri: "wc:second@2" });
+		second.reject({ code: 5000 });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(pairing()).toMatchObject({ status: "error", reason: "rejected" });
+		pairing()?.cancel();
+		expect(pairing()).toBeNull();
+	});
+	it("reports an empty approval instead of leaving a connected session", async () => {
+		const { provider, wallet, pairing } = await observe();
+		provider.connect.mockImplementation(async () => {
+			const empty = { topic: "t", namespaces: {} };
+			provider.session = empty;
+			return empty;
+		});
+		await wallet().connect();
 		await vi.waitFor(() =>
-			expect(emissions.at(-1)?.platforms).toContain("solana"),
+			expect(pairing()).toMatchObject({
+				status: "error",
+				reason: "unsupported",
+			}),
 		);
-
-		const wallet = emissions.at(-1);
-		expect(wallet?.isConnected).toBe(true);
-
-		// Seed a cached account observable as the accounts layer would.
-		const key = `accounts:${WALLET_CONNECT_WALLET_ID}:solana:solana:mainnet`;
-		const original = { tag: "original" };
-		expect(getCachedObservable$(key, () => original)).toBe(original);
-
-		// disconnect() awaits the underlying AppKit disconnect.
-		await wallet?.disconnect();
-		expect(disconnect).toHaveBeenCalledTimes(1);
-		// Cache is still present until the provider status actually flips.
-		expect(getCachedObservable$(key, () => ({ tag: "stale" }))).toBe(original);
-
-		// The provider going away flips the status to disconnected, which drops the
-		// cached account observables — this also covers external disconnects, where
-		// disconnect() is never called.
-		emitProviders({});
-
-		const fresh = { tag: "fresh" };
-		expect(getCachedObservable$(key, () => fresh)).toBe(fresh);
-
-		sub.unsubscribe();
-		resetAppKitCache();
+		expect(provider.disconnect).toHaveBeenCalledOnce();
+		expect(wallet().isConnected).toBe(false);
 	});
-});
-
-describe("walletConnect().getWallet$ single-session connect model", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
-	});
-
-	// Fake AppKit whose connected namespaces the test drives via `emit`.
-	const mockAppKit = (
-		chainNamespaces: string[],
-		getUniversalProvider = () => Promise.resolve(undefined),
-	) => {
-		let emit: (p: Record<string, unknown>) => void = () => {};
-		let providers: Record<string, unknown> = {};
-		const fakeAppKit = {
-			chainNamespaces,
-			getUniversalProvider,
-			getProvider: (namespace: string) => providers[namespace],
-			subscribeProviders: (cb: (p: Record<string, unknown>) => void) => {
-				emit = (next) => {
-					providers = next;
-					cb(next);
-				};
-				emit({}); // start fully disconnected
-				return () => {};
-			},
-			open: vi.fn(() => Promise.resolve()),
-			disconnect: vi.fn(() => Promise.resolve()),
-		};
-		vi.doMock("@reown/appkit/core", () => ({ createAppKit: () => fakeAppKit }));
-		return { emit: (p: Record<string, unknown>) => emit(p) };
-	};
-
-	const subscribeConnector = async () => {
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
-		return { walletConnect, resetAppKitCache };
-	};
-
-	it("exposes a single disconnected connector (no platforms) while fully disconnected", async () => {
-		vi.resetModules();
-		mockAppKit(["polkadot", "eip155", "solana"]);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		const wallet = emissions.at(-1);
-		expect(wallet?.type).toBe("walletconnect");
-		expect(wallet?.id).toBe(WALLET_CONNECT_WALLET_ID);
-		expect(wallet?.isConnected).toBe(false);
-		expect(wallet?.platforms).toEqual([]);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("still reports a connection when AppKit can't create its universal provider", async () => {
-		vi.resetModules();
-		const { emit } = mockAppKit(["eip155"], () =>
-			Promise.reject(
-				new Error("AppKit:getUniversalProvider - Cannot create provider"),
-			),
-		);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		emit({ eip155: providerWithSession("eip155") });
-		await vi.waitFor(() => expect(emissions.at(-1)?.isConnected).toBe(true));
-		await new Promise((resolve) => setTimeout(resolve, 10));
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("reports only the namespaces the wallet approved (no dead per-platform entries)", async () => {
-		vi.resetModules();
-		const { emit } = mockAppKit(["polkadot", "eip155", "solana"]);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		// Wallet approves only eip155 in the single pairing.
-		emit({ eip155: providerWithSession("eip155") });
-		await vi.waitFor(() => expect(emissions.at(-1)?.isConnected).toBe(true));
-
-		const wallet = emissions.at(-1);
-		expect(wallet?.platforms).toEqual(["ethereum"]);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("reports every namespace when the wallet approves all of them", async () => {
-		vi.resetModules();
-		const { emit } = mockAppKit(["polkadot", "eip155", "solana"]);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		emit({
-			polkadot: providerWithSession("polkadot"),
-			eip155: providerWithSession("eip155"),
-			solana: providerWithSession("solana"),
-		});
-		await vi.waitFor(() => expect(emissions.at(-1)?.platforms).toHaveLength(3));
-
-		const wallet = emissions.at(-1);
-		expect(wallet?.platforms).toEqual(["polkadot", "ethereum", "solana"]);
-		expect(wallet?.isConnected).toBe(true);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("only reports namespaces AppKit was configured for", async () => {
-		vi.resetModules();
-		// Only eip155 enabled; even if a provider for another namespace appears,
-		// it's not in the connector's platforms.
-		const { emit } = mockAppKit(["eip155"]);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		emit({
-			eip155: providerWithSession("eip155"),
-			polkadot: providerWithSession("polkadot"),
-		});
-		await vi.waitFor(() => expect(emissions.at(-1)?.isConnected).toBe(true));
-
-		const wallet = emissions.at(-1);
-		expect(wallet?.platforms).toEqual(["ethereum"]);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("leaves out a namespace whose provider is still registered when the session doesn't carry it", async () => {
-		vi.resetModules();
-		const { emit } = mockAppKit(["polkadot", "eip155"]);
-		const { walletConnect, resetAppKitCache } = await subscribeConnector();
-
-		const emissions: (WalletConnectWallet | null)[] = [];
-		const sub = walletConnect(options)
-			.getWallet$(ctx)
-			.subscribe((w) => emissions.push(w));
-		await vi.waitFor(() => expect(emissions.length).toBeGreaterThan(0));
-
-		const ethereumOnlySession = providerWithSession("eip155");
-		emit({ polkadot: ethereumOnlySession, eip155: ethereumOnlySession });
-		await vi.waitFor(() => expect(emissions.at(-1)?.isConnected).toBe(true));
-
-		expect(emissions.at(-1)?.platforms).toEqual(["ethereum"]);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-});
-
-describe("walletConnect().getWallet$ single AppKit instance", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
-	});
-
-	const makeCreateAppKit = () =>
-		vi.fn(() => ({
-			chainNamespaces: ["eip155"],
-			getUniversalProvider: () => Promise.resolve(undefined),
-			getProvider: () => undefined,
-			subscribeProviders: (cb: (p: Record<string, unknown>) => void) => {
-				cb({});
-				return () => {};
-			},
-			open: vi.fn(() => Promise.resolve()),
-			disconnect: vi.fn(() => Promise.resolve()),
-		}));
-
-	it("creates the AppKit instance at most once across teardown and re-subscribe", async () => {
-		vi.resetModules();
-		const createAppKit = makeCreateAppKit();
-		vi.doMock("@reown/appkit/core", () => ({ createAppKit }));
-
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
-
-		// First subscriber, then fully unsubscribe (drains refCount to 0).
-		const sub1 = walletConnect(options).getWallet$(ctx).subscribe();
-		await vi.waitFor(() => expect(createAppKit).toHaveBeenCalledTimes(1));
-		sub1.unsubscribe();
-
-		// Re-subscribe after the previous subscriber drained — must reuse the
-		// existing AppKit instance, not create a second one.
-		const sub2 = walletConnect(options).getWallet$(ctx).subscribe();
-		await new Promise((r) => setTimeout(r, 10));
-		expect(createAppKit).toHaveBeenCalledTimes(1);
-
-		sub2.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("warns when re-initialised with a different projectId", async () => {
-		vi.resetModules();
-		const createAppKit = makeCreateAppKit();
-		vi.doMock("@reown/appkit/core", () => ({ createAppKit }));
-
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
-		const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-		const sub = walletConnect(options).getWallet$(ctx).subscribe();
-		walletConnect({ ...options, projectId: "different" }).getWallet$(ctx);
-
-		expect(warnSpy).toHaveBeenCalledWith(
-			expect.stringContaining("already initialised with projectId"),
-			expect.anything(),
-			expect.anything(),
-		);
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-});
-
-describe("walletConnect() provider subscription lifetime through kheopskitRun$", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
-		localStorage.clear();
-		clearAllCachedObservables();
-	});
-
-	const mockAppKit = ({
-		chainNamespaces = ["polkadot"],
-		activeChainNamespace = "polkadot",
-	} = {}) => {
-		const listeners = new Set<(p: Record<string, unknown>) => void>();
-		let providers: Record<string, unknown> = {};
-		const universalProvider = sessionProvider();
-		const grantSession = (
-			provider: SessionProvider,
-			address: string,
-			walletName: string,
-		) => {
-			provider.session = {
-				topic: address,
-				namespaces: {
-					polkadot: {
-						accounts: [`polkadot:91b171bb158e2d3848fa23a9f1c25182:${address}`],
-					},
-				},
-				peer: { metadata: { name: walletName, icons: [`icon:${walletName}`] } },
-			};
-		};
-		const createAppKit = vi.fn(() => ({
-			chainNamespaces,
-			getWalletInfo: (namespace = activeChainNamespace) => {
-				const provider = providers[namespace] as
-					| WalletConnectProvider
-					| undefined;
-				const metadata = provider?.session?.peer?.metadata;
-				return metadata && { name: metadata.name, icon: metadata.icons?.[0] };
-			},
-			getUniversalProvider: () => Promise.resolve(universalProvider),
-			getProvider: (namespace: string) => providers[namespace],
-			subscribeProviders: (cb: (p: Record<string, unknown>) => void) => {
-				listeners.add(cb);
-				return () => {
-					listeners.delete(cb);
-				};
-			},
-			open: vi.fn(() => Promise.resolve()),
-			disconnect: vi.fn(() => Promise.resolve()),
-		}));
-		vi.doMock("@reown/appkit/core", () => ({ createAppKit }));
-		const setProviders = (next: Record<string, unknown>) => {
-			providers = next;
-			for (const listener of listeners) listener(providers);
-		};
-		return {
-			createAppKit,
-			listeners,
-			setProviders,
-			universalProvider,
-			pair: (
-				provider: SessionProvider,
-				address: string,
-				walletName: string,
-			) => {
-				grantSession(provider, address, walletName);
-				setProviders({ polkadot: provider });
-			},
-			disconnect: (provider: SessionProvider) => {
-				provider.session = undefined;
-				setProviders({});
-			},
-			// AppKit 1.8.24 keeps the provider registered when the wallet deletes
-			// the session, so its providers listeners hear nothing.
-			endSessionFromWallet: (provider: SessionProvider) => {
-				const topic = provider.session?.topic;
-				provider.session = undefined;
-				provider.emit("session_delete", { topic });
-			},
-			// Re-registering the same provider object doesn't notify AppKit's
-			// providers listeners either.
-			pairAgain: (
-				provider: SessionProvider,
-				address: string,
-				walletName: string,
-			) => {
-				grantSession(provider, address, walletName);
-				provider.emit("connect", { session: provider.session });
-			},
-		};
-	};
-
-	const sessionProvider = () => {
-		const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
-		return {
-			session: undefined as
-				| {
-						topic: string;
-						namespaces: Record<string, { accounts: string[] }>;
-						peer?: { metadata: { name: string; icons: string[] } };
-				  }
-				| undefined,
-			on: (event: string, listener: (...args: unknown[]) => void) => {
-				listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
-			},
-			off: (event: string, listener: (...args: unknown[]) => void) => {
-				listeners.get(event)?.delete(listener);
-			},
-			emit: (event: string, ...args: unknown[]) => {
-				for (const listener of listeners.get(event) ?? []) listener(...args);
-			},
-			listenerCount: () =>
-				[...listeners.values()].reduce((count, set) => count + set.size, 0),
-			client: { request: vi.fn() },
-		};
-	};
-	type SessionProvider = ReturnType<typeof sessionProvider>;
-
-	const fakePlatform: KheopskitPlatform = {
-		platform: "polkadot",
-		getWallets$: () => of([]),
-		getAccounts$: () => of([]),
-	};
-
-	const observe = async (platform = fakePlatform) => {
-		const { kheopskitRun$ } = await import("../kheopskit");
-		const { createKheopskitStore } = await import("../store");
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
-		const connector = (state: KheopskitState | undefined) =>
-			state?.wallets.find((w) => w.id === WALLET_CONNECT_WALLET_ID) as
-				| WalletConnectWallet
-				| undefined;
+	it("releases listeners, rebuilds accounts after a session swap while unobserved and handles a wallet-side disconnect", async () => {
+		const provider = createProvider(session());
+		const connector = walletConnect(options);
 		const mount = () => {
-			const states: KheopskitState[] = [];
+			const store = createKheopskitStore();
+			let current: KheopskitState | undefined;
 			const sub = kheopskitRun$(
-				{ platforms: [platform], walletConnect: walletConnect(options) },
-				{ store: createKheopskitStore() },
-			).subscribe((s) => states.push(s));
-			const accounts = () =>
-				states.at(-1)?.accounts.map(({ address, walletName, name }) => ({
-					address,
-					walletName,
-					name,
-				}));
+				{
+					platforms: [{ ...polkadot(), getWallets$: () => of([]) }],
+					walletConnect: connector,
+				},
+				{ store },
+			).subscribe((s) => {
+				current = s;
+			});
+			sub.add(() => store.destroy());
+			subscriptions.add(sub);
 			return {
 				sub,
-				current: () => connector(states.at(-1)),
-				history: () => states.map(connector),
-				accounts,
+				accounts: () => current?.accounts.map((a) => [a.address, a.walletName]),
 			};
 		};
-		return { mount, resetAppKitCache };
-	};
-
-	it("releases every provider subscription when the last subscriber leaves", async () => {
-		vi.resetModules();
-		const appKit = mockAppKit();
-		const { mount, resetAppKitCache } = await observe();
-
-		const { sub, current } = mount();
-		await vi.waitFor(() => expect(current()?.status).toBe("disconnected"));
-		expect(appKit.listeners.size).toBe(1);
-		await vi.waitFor(() =>
-			expect(appKit.universalProvider.listenerCount()).toBeGreaterThan(0),
-		);
-
-		sub.unsubscribe();
-		expect(appKit.listeners.size).toBe(0);
-		expect(appKit.universalProvider.listenerCount()).toBe(0);
-
-		resetAppKitCache();
-	});
-
-	it("reuses the AppKit instance on remount and shows a connection made while unobserved", async () => {
-		vi.resetModules();
-		const appKit = mockAppKit();
-		const { mount, resetAppKitCache } = await observe();
-
 		const first = mount();
-		await vi.waitFor(() =>
-			expect(first.current()?.status).toBe("disconnected"),
-		);
+		await vi.waitFor(() => expect(first.accounts()).toEqual([[alice, "Nova"]]));
 		first.sub.unsubscribe();
-
-		appKit.setProviders({ polkadot: providerWithSession("polkadot") });
-
+		expect(provider.eventNames()).toEqual([]);
+		provider.session = session("SubWallet", bob);
 		const second = mount();
-		await vi.waitFor(() => expect(second.current()?.status).toBe("connected"));
-		expect(second.current()?.platforms).toEqual(["polkadot"]);
-		expect(appKit.createAppKit).toHaveBeenCalledTimes(1);
-		expect(appKit.listeners.size).toBe(1);
-
-		second.sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("keeps the WalletConnect name and icon when the paired wallet reports empty metadata", async () => {
-		vi.resetModules();
-		const appKit = mockAppKit();
-		const { mount, resetAppKitCache } = await observe();
-
-		const { sub, current } = mount();
-		await vi.waitFor(() => expect(current()?.status).toBe("disconnected"));
-		const walletConnectIcon = current()?.icon;
-		expect(walletConnectIcon).toMatch(/^data:image\//);
-
-		appKit.setProviders({
-			polkadot: providerWithSession("polkadot", { name: "", icons: [""] }),
-		});
-		await vi.waitFor(() => expect(current()?.status).toBe("connected"));
-		expect(current()).toMatchObject({
-			name: "WalletConnect",
-			icon: walletConnectIcon,
-		});
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it.each([
-		["polkadot", "eip155"],
-		["eip155", "polkadot"],
-	])(
-		"names the connector after the paired wallet from its first connected emission when the %s session lacks AppKit's active %s namespace",
-		async (sessionNamespace, activeChainNamespace) => {
-			vi.resetModules();
-			const appKit = mockAppKit({
-				chainNamespaces: ["polkadot", "eip155"],
-				activeChainNamespace,
-			});
-			const { mount, resetAppKitCache } = await observe();
-
-			const { sub, current, history } = mount();
-			await vi.waitFor(() => expect(current()?.status).toBe("disconnected"));
-
-			appKit.setProviders({
-				[sessionNamespace]: providerWithSession(sessionNamespace, {
-					name: "Talisman",
-					icons: ["icon:Talisman"],
-				}),
-			});
-			await vi.waitFor(() => expect(current()?.status).toBe("connected"));
-			expect(
-				history().find((wallet) => wallet?.status === "connected"),
-			).toMatchObject({ name: "Talisman", icon: "icon:Talisman" });
-
-			sub.unsubscribe();
-			resetAppKitCache();
-		},
-	);
-
-	it.each([
-		[
-			"one provider object across sessions, as AppKit 1.8.24",
-			(a: SessionProvider) => a,
-		],
-		["one provider object per session", () => sessionProvider()],
-	])(
-		"shows the new session's accounts under its wallet name after a swap while unobserved (%s)",
-		async (_shape, providerForB) => {
-			vi.resetModules();
-			const appKit = mockAppKit();
-			const { polkadot } = await import("../polkadot/plugin");
-			const { mount, resetAppKitCache } = await observe({
-				...polkadot(),
-				getWallets$: () => of([]),
-			});
-			const providerA = sessionProvider();
-			const providerB = providerForB(providerA);
-
-			const first = mount();
-			await vi.waitFor(() =>
-				expect(first.current()?.status).toBe("disconnected"),
-			);
-			appKit.pair(providerA, ADDRESS_A, "Nova");
-			await vi.waitFor(() =>
-				expect(first.accounts()).toEqual([
-					{ address: ADDRESS_A, walletName: "Nova", name: "Nova Polkadot" },
-				]),
-			);
-			first.sub.unsubscribe();
-
-			appKit.disconnect(providerA);
-			appKit.pair(providerB, ADDRESS_B, "SubWallet");
-
-			const second = mount();
-			await vi.waitFor(() =>
-				expect(second.accounts()).toEqual([
-					{
-						address: ADDRESS_B,
-						walletName: "SubWallet",
-						name: "SubWallet Polkadot",
-					},
-				]),
-			);
-
-			second.sub.unsubscribe();
-			resetAppKitCache();
-		},
-	);
-
-	it("shows the connector disconnected without accounts when the wallet ends the session, and connected again when it pairs again", async () => {
-		vi.resetModules();
-		const appKit = mockAppKit();
-		const { polkadot } = await import("../polkadot/plugin");
-		const { mount, resetAppKitCache } = await observe({
-			...polkadot(),
-			getWallets$: () => of([]),
-		});
-		const provider = appKit.universalProvider;
-
-		const { sub, current, accounts } = mount();
-		await vi.waitFor(() => expect(current()?.status).toBe("disconnected"));
-		appKit.pair(provider, ADDRESS_A, "Nova");
 		await vi.waitFor(() =>
-			expect(accounts()).toEqual([
-				{ address: ADDRESS_A, walletName: "Nova", name: "Nova Polkadot" },
-			]),
+			expect(second.accounts()).toEqual([[bob, "SubWallet"]]),
 		);
-
-		appKit.endSessionFromWallet(provider);
-		await vi.waitFor(() => expect(current()?.status).toBe("disconnected"));
-		expect(current()?.platforms).toEqual([]);
-		expect(current()?.name).toBe("WalletConnect");
-		expect(accounts()).toEqual([]);
-
-		appKit.pairAgain(provider, ADDRESS_B, "SubWallet");
-		await vi.waitFor(() =>
-			expect(accounts()).toEqual([
-				{
-					address: ADDRESS_B,
-					walletName: "SubWallet",
-					name: "SubWallet Polkadot",
-				},
-			]),
-		);
-		expect(current()?.status).toBe("connected");
-		expect(current()?.icon).toBe("icon:SubWallet");
-
-		sub.unsubscribe();
-		resetAppKitCache();
-	});
-
-	it("shows the connector disconnected when the wallet ends the session while it remounts", async () => {
-		vi.resetModules();
-		const appKit = mockAppKit();
-		const { mount, resetAppKitCache } = await observe();
-		const provider = appKit.universalProvider;
-
-		const first = mount();
-		appKit.pair(provider, ADDRESS_A, "Nova");
-		await vi.waitFor(() => expect(first.current()?.status).toBe("connected"));
-		first.sub.unsubscribe();
-
-		const second = mount();
-		appKit.endSessionFromWallet(provider);
-		await vi.waitFor(() =>
-			expect(second.current()?.status).toBe("disconnected"),
-		);
-
-		second.sub.unsubscribe();
-		resetAppKitCache();
-	});
-});
-
-describe("walletConnect() appKitOptions", () => {
-	afterEach(() => {
-		vi.resetModules();
-		vi.restoreAllMocks();
-	});
-
-	const captureAppKitOptions = async (
-		walletConnectOptions: WalletConnectOptions,
-	) => {
-		vi.resetModules();
-		const createAppKit = vi.fn((_options: Record<string, unknown>) => ({
-			chainNamespaces: ["eip155"],
-			getUniversalProvider: () => Promise.resolve(undefined),
-			getProvider: () => undefined,
-			subscribeProviders: (cb: (p: Record<string, unknown>) => void) => {
-				cb({});
-				return () => {};
-			},
-			open: vi.fn(() => Promise.resolve()),
-			disconnect: vi.fn(() => Promise.resolve()),
-		}));
-		vi.doMock("@reown/appkit/core", () => ({ createAppKit }));
-
-		const { walletConnect, resetAppKitCache } = await import("./plugin");
-		resetAppKitCache();
-
-		const sub = walletConnect(walletConnectOptions).getWallet$(ctx).subscribe();
-		await vi.waitFor(() => expect(createAppKit).toHaveBeenCalledTimes(1));
-		sub.unsubscribe();
-		resetAppKitCache();
-
-		return createAppKit.mock.calls[0]?.[0];
-	};
-
-	it("forwards app options to AppKit while kheopskit keeps the keys it owns", async () => {
-		const untypedAppKitOptions: Record<string, unknown> = {
-			featuredWalletIds: ["wallet-a", "wallet-b"],
-			features: { analytics: false },
-			allWallets: "SHOW",
-			projectId: "injected",
-			universalProviderConfigOverride: {
-				methods: { polkadot: ["polkadot_injected"] },
-			},
-		};
-
-		const appKitOptions = await captureAppKitOptions({
-			...options,
-			networks: [{ chainNamespace: "polkadot" }, { chainNamespace: "solana" }],
-			appKitOptions: untypedAppKitOptions,
-		});
-
-		expect(appKitOptions?.featuredWalletIds).toEqual(["wallet-a", "wallet-b"]);
-		expect(appKitOptions?.features).toEqual({ analytics: false });
-		expect(appKitOptions?.allWallets).toBe("SHOW");
-		expect(appKitOptions?.projectId).toBe(options.projectId);
-		expect(appKitOptions?.universalProviderConfigOverride).toEqual({
-			methods: {
-				polkadot: ["polkadot_signTransaction", "polkadot_signMessage"],
-				solana: [
-					"solana_signTransaction",
-					"solana_signMessage",
-					"solana_signAndSendTransaction",
-				],
-			},
-		});
-	});
-
-	it("overrides methods only for the namespaces of the configured networks", async () => {
-		const appKitOptions = await captureAppKitOptions({
-			...options,
-			networks: [
-				{ chainNamespace: "polkadot" },
-				{ chainNamespace: "polkadot" },
-				{ chainNamespace: "eip155" },
-			],
-		});
-
-		expect(appKitOptions?.universalProviderConfigOverride).toEqual({
-			methods: {
-				polkadot: ["polkadot_signTransaction", "polkadot_signMessage"],
-			},
-		});
-	});
-
-	it("rejects the keys kheopskit owns at compile time", () => {
-		const accept = (appKitOptions: WalletConnectOptions["appKitOptions"]) =>
-			appKitOptions;
-		// @ts-expect-error kheopskit owns projectId
-		accept({ projectId: "other" });
-		// @ts-expect-error kheopskit owns networks
-		accept({ networks: [] });
-		expect(accept({ featuredWalletIds: ["wallet-a"] })).toBeDefined();
-	});
-
-	it("hides the all-wallets list when the app sets no options", async () => {
-		const appKitOptions = await captureAppKitOptions(options);
-
-		expect(appKitOptions?.allWallets).toBe("HIDE");
-	});
-});
-
-describe("walletConnect()", () => {
-	it("exposes the dapp metadata it was created with", async () => {
-		const { walletConnect } = await import("./plugin");
-
-		const plugin = walletConnect(options);
-
-		expect(plugin.type).toBe("walletconnect");
-		expect(plugin.metadata).toBe(options.metadata);
+		expect(init).toHaveBeenCalledOnce();
+		provider.session = undefined;
+		provider.emit("session_delete");
+		await vi.waitFor(() => expect(second.accounts()).toEqual([]));
 	});
 });

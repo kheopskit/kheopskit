@@ -1,3 +1,4 @@
+import { WalletConnectDialog } from "@kheopskit/react/walletconnect";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type FC, type PropsWithChildren, useState } from "react";
 import { WagmiProvider } from "wagmi";
@@ -13,6 +14,7 @@ export const App: FC<PropsWithChildren<{ ssrCookies?: string }>> = ({
 
 	return (
 		<KheopskitProvider ssrCookies={ssrCookies}>
+			<WalletConnectDialog />
 			<WagmiProvider config={wagmiConfig}>
 				<QueryClientProvider client={queryClient}>
 					{children}

@@ -83,7 +83,7 @@ const SDK_FIELDS = [
 	"extension",
 	"provider",
 	"wallet",
-	"appKit",
+	"networks",
 	"sourceId",
 ];
 
