@@ -88,8 +88,7 @@ type LiveAccountOf<S extends KheopskitState> = Exclude<
 >;
 
 type AccountLookup<A> =
-	| { status: "live"; account: A }
-	| { status: "unavailable" };
+	{ status: "live"; account: A } | { status: "unavailable" };
 
 const lookUpAccount = <S extends KheopskitState>(
 	state: S,

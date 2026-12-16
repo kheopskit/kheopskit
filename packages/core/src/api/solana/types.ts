@@ -69,5 +69,4 @@ type LiveSolanaAccount = {
 };
 
 export type SolanaAccount =
-	| LiveSolanaAccount
-	| Placeholder<LiveSolanaAccount, "signer" | "getSigner">;
+	LiveSolanaAccount | Placeholder<LiveSolanaAccount, "signer" | "getSigner">;
