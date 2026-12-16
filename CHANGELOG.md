@@ -1,5 +1,14 @@
 # kheopskit
 
+## 7.0.2
+
+### Patch Changes
+
+- [#259](https://github.com/kheopskit/kheopskit/pull/259) [`ac70564`](https://github.com/kheopskit/kheopskit/commit/ac70564beba0bf16645bb8a2dae991c16f033d33) Thanks [@0xKheops](https://github.com/0xKheops)! - Bump `@noble/hashes` to 2.5.0 and `@scure/base` to 2.5.1.
+- Updated dependencies [[`ac70564`](https://github.com/kheopskit/kheopskit/commit/ac70564beba0bf16645bb8a2dae991c16f033d33)]:
+  - @kheopskit/core@7.0.2
+  - @kheopskit/react@7.0.2
+
 ## 7.0.1
 
 ### Patch Changes
