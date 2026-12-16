@@ -139,8 +139,7 @@ export type PolkadotWallet = PolkadotInjectedWallet;
  * included, is absent on a placeholder.
  */
 export type PolkadotAccount =
-	| LivePolkadotAccount
-	| Placeholder<LivePolkadotAccount, PolkadotSigningKey>;
+	LivePolkadotAccount | Placeholder<LivePolkadotAccount, PolkadotSigningKey>;
 
 type PolkadotSigningKey =
 	| Exclude<

@@ -55,5 +55,4 @@ type LiveEthereumAccount = {
 };
 
 export type EthereumAccount =
-	| LiveEthereumAccount
-	| Placeholder<LiveEthereumAccount, "client">;
+	LiveEthereumAccount | Placeholder<LiveEthereumAccount, "client">;

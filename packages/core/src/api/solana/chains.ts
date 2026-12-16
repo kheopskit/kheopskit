@@ -9,10 +9,7 @@ import { KheopskitError } from "../errors";
  * @see https://github.com/anza-xyz/wallet-standard
  */
 export type SolanaChainId =
-	| "solana:mainnet"
-	| "solana:devnet"
-	| "solana:testnet"
-	| "solana:localnet";
+	"solana:mainnet" | "solana:devnet" | "solana:testnet" | "solana:localnet";
 
 export const DEFAULT_SOLANA_CHAIN: SolanaChainId = "solana:mainnet";
 

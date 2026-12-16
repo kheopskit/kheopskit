@@ -34,19 +34,19 @@
 	"keywords": [],
 	"author": "",
 	"license": "ISC",
-	"packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9",
+	"packageManager": "pnpm@12.29.0+sha512.deae9ae2928a517c74b622f46829a861265c024d8a26f0900d551a894f026951b8c3a8bfa09cccda152d354adae29fdea33667f67ad6b19c079450a5239a2871",
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.10",
+		"@biomejs/biome": "^2.6.11",
 		"@changesets/changelog-github": "^2.0.1",
-		"@changesets/cli": "^3.1.0",
-		"@playwright/test": "^1.65.2",
+		"@changesets/cli": "^3.2.0",
+		"@playwright/test": "^1.66.0",
 		"@testing-library/dom": "^10.4.2",
 		"@testing-library/jest-dom": "^8.0.0",
 		"@testing-library/react": "^16.3.3",
-		"jsdom": "^31.0.1",
-		"knip": "^6.52.0",
+		"jsdom": "^31.3.0",
+		"knip": "^6.56.0",
 		"simple-git-hooks": "^2.14.0",
-		"tsdown": "^0.23.8",
+		"tsdown": "^0.23.10",
 		"typescript": "~7.0.2",
 		"vitest": "^5.1.2"
 	},
@@ -54,7 +54,7 @@
 		"@kheopskit/core": "workspace:*",
 		"@kheopskit/react": "workspace:*",
 		"@polkadot-api/descriptors": "file:.papi/descriptors",
-		"polkadot-api": "^3.3.0"
+		"polkadot-api": "^3.3.1"
 	},
 	"simple-git-hooks": {
 		"pre-commit": "pnpm biome check --staged --error-on-warnings --no-errors-on-unmatched"
