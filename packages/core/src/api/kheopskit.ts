@@ -15,6 +15,7 @@ import {
 	take,
 	tap,
 } from "rxjs";
+import { arraysEqual } from "../utils/arraysEqual";
 import {
 	createAccountHydrationBuffer,
 	createHydrationBuffer,
@@ -591,9 +592,6 @@ const persistedSnapshot = (
 		],
 	};
 };
-
-const arraysEqual = (a: string[], b: string[]) =>
-	a.length === b.length && a.every((v, i) => v === b[i]);
 
 // Mutable per-platform account fields that can change without the account id
 // changing. Declared locally (not imported from the platform packages) so this
