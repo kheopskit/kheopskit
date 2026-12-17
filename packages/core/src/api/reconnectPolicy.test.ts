@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createReconnectPolicy } from "./reconnectPolicy";
+import { createMemoryStorage } from "../testing/memoryStorage";
+import type { WalletId } from "../utils/WalletId";
+import { createReconnectPolicy, reconnectCandidates$ } from "./reconnectPolicy";
+import { createKheopskitStore } from "./store";
 
 describe("createReconnectPolicy", () => {
 	it("connects once and skips further attempts after success", async () => {
@@ -55,5 +58,26 @@ describe("createReconnectPolicy", () => {
 		await policy.attempt("w1", connect);
 		await policy.attempt("w2", connect);
 		expect(connect.mock.calls).toHaveLength(1);
+	});
+});
+
+describe("reconnectCandidates$", () => {
+	it("emits again only when the remaining candidates change", () => {
+		const talisman: WalletId = "polkadot:talisman";
+		const subwallet: WalletId = "polkadot:subwallet-js";
+		const store = createKheopskitStore({ storage: createMemoryStorage() });
+		store.rememberWallet(talisman);
+		store.rememberWallet(subwallet);
+		const emissions: WalletId[][] = [];
+		const sub = reconnectCandidates$(store).subscribe((ids) =>
+			emissions.push(ids),
+		);
+
+		store.rememberWallet("ethereum:metamask");
+		store.forgetWallet("ethereum:metamask");
+		store.forgetWallet(talisman);
+		sub.unsubscribe();
+
+		expect(emissions).toEqual([[talisman, subwallet], [subwallet]]);
 	});
 });

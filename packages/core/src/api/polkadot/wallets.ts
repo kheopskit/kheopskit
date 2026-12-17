@@ -1,6 +1,6 @@
-import { isEqual } from "lodash-es";
 import { getInjectedExtensions } from "polkadot-api/pjs-signer";
 import { distinctUntilChanged, map, type Observable } from "rxjs";
+import { arraysEqual } from "../../utils/arraysEqual";
 import { POLKADOT_EXTENSIONS } from "../../utils/polkadotExtensions";
 import { createRegistryReads$ } from "../../utils/registryReads";
 import {
@@ -113,7 +113,7 @@ export const getPolkadotWallets$ = (
 		{
 			sources$: registryReads$.pipe(
 				map(getInjectedWalletsIds),
-				distinctUntilChanged<WalletId[]>(isEqual),
+				distinctUntilChanged<WalletId[]>(arraysEqual),
 			),
 			getWalletId: (walletId) => walletId,
 			reconnect: "enable",

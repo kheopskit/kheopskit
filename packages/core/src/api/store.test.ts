@@ -73,6 +73,55 @@ describe("createKheopskitStore", () => {
 			sub.unsubscribe();
 		});
 
+		it("collapses stored duplicates in first-seen order on remember and forget", () => {
+			localStorage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({
+					remembered: [
+						"polkadot:subwallet-js",
+						"polkadot:talisman",
+						"polkadot:subwallet-js",
+						"ethereum:metamask",
+					],
+				}),
+			);
+			const rememberedIn = (
+				kstore: ReturnType<typeof createKheopskitStore>,
+			) => {
+				let remembered: WalletId[] | undefined;
+				kstore.observable
+					.subscribe((value) => {
+						remembered = value.remembered;
+					})
+					.unsubscribe();
+				return remembered;
+			};
+			const kstore = createKheopskitStore();
+
+			kstore.rememberWallet("solana:phantom");
+			expect(rememberedIn(kstore)).toEqual([
+				"polkadot:subwallet-js",
+				"polkadot:talisman",
+				"ethereum:metamask",
+				"solana:phantom",
+			]);
+
+			localStorage.setItem(
+				STORAGE_KEY,
+				JSON.stringify({
+					remembered: [
+						"polkadot:subwallet-js",
+						"polkadot:talisman",
+						"polkadot:subwallet-js",
+					],
+				}),
+			);
+			const reloaded = createKheopskitStore();
+
+			reloaded.forgetWallet("polkadot:talisman");
+			expect(rememberedIn(reloaded)).toEqual(["polkadot:subwallet-js"]);
+		});
+
 		it("rememberWallet validates wallet ID format", () => {
 			const kstore = createKheopskitStore();
 

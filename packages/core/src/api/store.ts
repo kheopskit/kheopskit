@@ -1,4 +1,3 @@
-import { uniq } from "lodash-es";
 import { createStore } from "../utils/createStore";
 import { isWalletPlatform } from "../utils/isWalletPlatform";
 import { type SyncableStorage, safeLocalStorage } from "../utils/storage";
@@ -107,7 +106,7 @@ export const createKheopskitStore = (
 		if (isRemembered(walletId)) return store.retryPendingWrite();
 		store.mutate((prev) => ({
 			...prev,
-			remembered: uniq((prev.remembered ?? []).concat(walletId)),
+			remembered: [...new Set((prev.remembered ?? []).concat(walletId))],
 		}));
 	};
 
@@ -115,7 +114,9 @@ export const createKheopskitStore = (
 		if (!isRemembered(walletId)) return store.retryPendingWrite();
 		store.mutate((prev) => ({
 			...prev,
-			remembered: uniq((prev.remembered ?? []).filter((id) => id !== walletId)),
+			remembered: [
+				...new Set((prev.remembered ?? []).filter((id) => id !== walletId)),
+			],
 		}));
 	};
 

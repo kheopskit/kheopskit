@@ -1,4 +1,3 @@
-import { isEqual } from "lodash-es";
 import {
 	distinctUntilChanged,
 	map,
@@ -7,6 +6,7 @@ import {
 	switchMap,
 	take,
 } from "rxjs";
+import { arraysEqual } from "../utils/arraysEqual";
 import type { WalletId } from "../utils/WalletId";
 import type { KheopskitStore } from "./store";
 import type { BaseWallet, KheopskitConfig } from "./types";
@@ -55,6 +55,6 @@ export const reconnectCandidates$ = (
 				),
 			),
 		),
-		distinctUntilChanged<WalletId[]>(isEqual),
+		distinctUntilChanged<WalletId[]>(arraysEqual),
 	);
 };
