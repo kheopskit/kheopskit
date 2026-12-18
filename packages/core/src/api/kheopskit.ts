@@ -596,7 +596,7 @@ const persistedSnapshot = (
 // Mutable per-platform account fields that can change without the account id
 // changing. Declared locally (not imported from the platform packages) so this
 // core entry stays free of platform SDK types — see check:isolation.
-type EthereumAccountFields = { chainId?: number };
+type EthereumAccountFields = { chainId?: number; client?: unknown };
 type PolkadotAccountFields = { type?: string };
 type SolanaAccountFields = { chains?: string[] };
 
@@ -670,6 +670,10 @@ const statesEqual = (a: KheopskitState, b: KheopskitState): boolean =>
 		return (
 			!!other &&
 			acc.isPlaceholder === other.isPlaceholder &&
-			accountChangeKey(acc) === accountChangeKey(other)
+			accountChangeKey(acc) === accountChangeKey(other) &&
+			(acc.platform !== "ethereum" ||
+				acc.walletId !== WALLET_CONNECT_WALLET_ID ||
+				(acc as EthereumAccountFields).client ===
+					(other as EthereumAccountFields).client)
 		);
 	});

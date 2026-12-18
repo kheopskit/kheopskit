@@ -1085,6 +1085,7 @@ describe("WalletConnect signing", () => {
 			update,
 			current,
 			account: await current(),
+			stop: () => subscription.unsubscribe(),
 			wallet,
 			http,
 		};
@@ -1180,6 +1181,46 @@ describe("WalletConnect signing", () => {
 		});
 		expect(http).not.toHaveBeenCalled();
 	});
+
+	it.each([false, true])(
+		"publishes a new client after a rapid round trip, restart = %s",
+		async (restart) => {
+			const { provider, stop, wallet, http } = await pair();
+			stop();
+			const { createKheopskit } = await import("../instance");
+			const { ethereum } = await import("./plugin");
+			const kit = createKheopskit({
+				platforms: [{ ...ethereum(), getWallets$: () => of([]) }],
+				walletConnect: {
+					type: "walletconnect",
+					metadata: { name: "Test", description: "", url: "", icons: [] },
+					getWallet$: () => of(createMockWalletConnectWallet(provider)),
+				},
+			});
+			let subscription = kit.kheopskit$.subscribe();
+			onTestFinished(() => subscription.unsubscribe());
+			const { getWalletAccountId } = await import(
+				"../../utils/WalletAccountId"
+			);
+			const id = getWalletAccountId(WALLET_CONNECT_WALLET_ID, MOCK_ADDRESS);
+			const initial = await kit.waitForAccount(id);
+			if (restart) {
+				subscription.unsubscribe();
+				subscription = kit.kheopskit$.subscribe();
+				await kit.waitForAccount(id);
+			}
+			provider.setDefaultChain("eip155:137");
+			provider.setDefaultChain("eip155:1");
+			const refreshed = await kit.waitForAccount(id);
+			await expect(initial.client.request(transaction)).rejects.toMatchObject({
+				code: 4100,
+			});
+			expect(refreshed.client).not.toBe(initial.client);
+			await refreshed.client.request(transaction);
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
 
 	it("keeps viem's alternative transaction method off HTTP when the wallet lacks it", async () => {
 		const { account, wallet, http } = await pair();

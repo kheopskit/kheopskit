@@ -511,6 +511,11 @@ const wrapWalletConnectProvider = (
 const sameAddresses = (a: string[], b: string[]) =>
 	a.length === b.length && a.every((addr, i) => addr === b[i]);
 
+const selectedNetworks = new WeakMap<
+	WalletConnectProvider,
+	{ id: string | undefined }
+>();
+
 const getWalletConnectAccounts$ = (
 	wallet: LiveWalletConnectWallet,
 ): Observable<EthereumAccount[]> => {
@@ -575,7 +580,9 @@ const getWalletConnectAccounts$ = (
 			addresses$.next(readAddresses());
 
 			const sub = combineLatest([
-				selection$,
+				selection$.pipe(
+					tap((selection) => selectedNetworks.set(provider, selection)),
+				),
 				addresses$.pipe(distinctUntilChanged(sameAddresses)),
 			])
 				.pipe(
@@ -588,7 +595,7 @@ const getWalletConnectAccounts$ = (
 								provider,
 								topic,
 								selection.id,
-								() => selection$.value === selection,
+								() => selectedNetworks.get(provider) === selection,
 							),
 						);
 						return addresses.map((addr): EthereumAccount => {
