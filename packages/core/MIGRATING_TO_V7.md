@@ -165,7 +165,10 @@ With core alone, subscribe to `connector.pairing$` before calling
 `wallet.connect()`. The call starts a pairing. Read `wallet.isConnected`
 to know when approval has arrived.
 
-- `null` closes the UI.
+- `null` only tells you to close the UI. The latest `wallet.status` may
+  still be `connecting`. Keep watching the wallet after the drawer closes.
+  Its status changes to `connected` on approval or `disconnected` on
+  cancellation.
 - `connecting` waits for the relay.
 - `pending` provides `uri` for a QR code, a copy button or a mobile link.
   Keep this short-lived pairing link private.
