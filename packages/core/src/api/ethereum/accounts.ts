@@ -18,6 +18,7 @@ import {
 	type EIP1193Provider,
 	getAddress,
 	isAddress,
+	MethodNotSupportedRpcError,
 	UnauthorizedProviderError,
 } from "viem";
 import { getWalletAccountId } from "../../utils";
@@ -430,20 +431,34 @@ const matchesNetwork = (value: unknown, network: string) => {
 	return Number.isSafeInteger(id) && network === `eip155:${id}`;
 };
 
-const hasSigningGrant = (
+const requireSigningGrant = (
 	{ namespaces }: NonNullable<WalletConnectProvider["session"]>,
 	network: string,
 	method: string,
 	signer: unknown,
 ) => {
-	if (typeof signer !== "string" || !isAddress(signer, { strict: false }))
-		return false;
-	const target = `${network}:${signer.toLowerCase()}`;
-	return [namespaces.eip155, namespaces[network]].some(
-		(grant) =>
-			grant?.methods?.includes(method) &&
-			grant.accounts?.some((account) => account.toLowerCase() === target),
+	const grants = [namespaces.eip155, namespaces[network]].filter((grant) =>
+		grant?.methods?.includes(method),
 	);
+	if (method === "wallet_sendTransaction" && !grants.length)
+		throw new MethodNotSupportedRpcError(
+			new Error("WalletConnect method unavailable"),
+			{ method },
+		);
+
+	if (typeof signer !== "string" || !isAddress(signer, { strict: false }))
+		throw new UnauthorizedProviderError(
+			new Error("Missing WalletConnect signer"),
+		);
+	const target = `${network}:${signer.toLowerCase()}`;
+	if (
+		!grants.some((grant) =>
+			grant?.accounts?.some((account) => account.toLowerCase() === target),
+		)
+	)
+		throw new UnauthorizedProviderError(
+			new Error("No matching WalletConnect grant"),
+		);
 };
 
 const wrapWalletConnectProvider = (
@@ -453,8 +468,8 @@ const wrapWalletConnectProvider = (
 	isCurrent: () => boolean,
 ) => ({
 	async request(args: { method: string; params?: unknown }) {
-		const { method } = args;
 		const next = { topic: sessionTopic, chainId: caipNetworkId, ...args };
+		const { method } = next;
 		const getTarget = signingTargetFor(method);
 		if (!getTarget) return provider.request(next, caipNetworkId);
 
@@ -467,7 +482,7 @@ const wrapWalletConnectProvider = (
 				new Error("Stale WalletConnect client"),
 			);
 
-		const params = structuredClone(args.params);
+		const params = structuredClone(next.params);
 		const { signer, chainId } = getTarget(Array.isArray(params) ? params : []);
 		let switched = false;
 		const onSwitch = () => {
@@ -490,15 +505,15 @@ const wrapWalletConnectProvider = (
 			!isCurrent() ||
 			!matchesNetwork(activeChain, caipNetworkId) ||
 			(chainId !== undefined && !matchesNetwork(chainId, caipNetworkId)) ||
-			session?.topic !== sessionTopic ||
-			!hasSigningGrant(session, caipNetworkId, method, signer)
+			session?.topic !== sessionTopic
 		)
 			throw new UnauthorizedProviderError(
 				new Error("No matching WalletConnect grant"),
 			);
 
+		requireSigningGrant(session, caipNetworkId, method, signer);
 		if (method === "wallet_sendCalls")
-			return provider.request({ ...next, params }, caipNetworkId);
+			return provider.request({ method, params }, caipNetworkId);
 
 		return provider.client.request({
 			topic: sessionTopic,

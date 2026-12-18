@@ -1182,9 +1182,9 @@ describe("WalletConnect signing", () => {
 		expect(http).not.toHaveBeenCalled();
 	});
 
-	it.each([false, true])(
-		"publishes a new client after a rapid round trip, restart = %s",
-		async (restart) => {
+	it.each(["immediate", "microtask", "restart"])(
+		"publishes a new client after a rapid round trip (%s)",
+		async (timing) => {
 			const { provider, stop, wallet, http } = await pair();
 			stop();
 			const { createKheopskit } = await import("../instance");
@@ -1204,12 +1204,13 @@ describe("WalletConnect signing", () => {
 			);
 			const id = getWalletAccountId(WALLET_CONNECT_WALLET_ID, MOCK_ADDRESS);
 			const initial = await kit.waitForAccount(id);
-			if (restart) {
+			if (timing === "restart") {
 				subscription.unsubscribe();
 				subscription = kit.kheopskit$.subscribe();
 				await kit.waitForAccount(id);
 			}
 			provider.setDefaultChain("eip155:137");
+			if (timing === "microtask") await Promise.resolve();
 			provider.setDefaultChain("eip155:1");
 			const refreshed = await kit.waitForAccount(id);
 			await expect(initial.client.request(transaction)).rejects.toMatchObject({
@@ -1222,15 +1223,21 @@ describe("WalletConnect signing", () => {
 		},
 	);
 
-	it("keeps viem's alternative transaction method off HTTP when the wallet lacks it", async () => {
-		const { account, wallet, http } = await pair();
-		wallet.mockRejectedValueOnce({ code: -32601, message: "Method not found" });
-		await expect(
-			account.sendTransaction({ chain: null, to: second, value: 0n }),
-		).rejects.toThrow();
-		expect(wallet).toHaveBeenCalledOnce();
-		expect(http).not.toHaveBeenCalled();
-	});
+	it.each([-32000, -32601, -32602, -32004])(
+		"preserves wallet error %i when viem probes an unsupported transaction method",
+		async (code) => {
+			const { account, wallet, http } = await pair();
+			wallet.mockRejectedValueOnce({
+				code,
+				message: "Wallet transaction error",
+			});
+			await expect(
+				account.sendTransaction({ chain: null, to: second, value: 0n }),
+			).rejects.toMatchObject({ cause: { code } });
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
 
 	it.each(["chain", "permission"])(
 		"rejects a %s change during the network check",
@@ -1278,11 +1285,16 @@ describe("WalletConnect signing", () => {
 			}),
 		).rejects.toMatchObject({ code: 4100 });
 		expect(wallet).not.toHaveBeenCalled();
+		const selectedBatch = { ...batch, chainId: "0x1" } as const;
 		await account.request({
 			method: "wallet_sendCalls",
-			params: [{ ...batch, chainId: "0x1" }],
+			params: [selectedBatch],
 		});
-		expect(wallet).toHaveBeenCalledOnce();
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:1",
+			request: { method: "wallet_sendCalls", params: [selectedBatch] },
+		});
 		expect(http).not.toHaveBeenCalled();
 	});
 
