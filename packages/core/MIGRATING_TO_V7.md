@@ -98,8 +98,35 @@ function SwitchNetwork({ account, id }: { account: EthereumAccount; id: number }
 }
 ```
 
-Use your own error handler for `showError`. Before sending, wait for the
-updated account on the target chain and recheck approval.
+Use your own error handler for `showError`. Stop if the user rejects a switch.
+After any switch or new pairing, wait for the live account on the target
+chain. Use its new client and confirm that `await account.client.getChainId()`
+also returns the target ID. Immediately before signing or sending, recheck
+the exact account and required method together in the current session.
+Stop if either check fails or you can’t confirm the chain.
+
+### When a newly approved network won’t switch
+
+Universal Provider 2.26.2 can keep its old chain list when a `session_update`
+adds a Moonbeam account but omits `chains`. Without `wallet_switchEthereumChain`
+permission, `switchChain({ id: 1284 })` can then fail even though `canSend()`
+passes. An update that includes Moonbeam in `chains` lets the provider switch
+locally.
+
+Disconnect and pair again with the target network approved. If you’ve
+confirmed the list is stale and the user wants to select Moonbeam locally,
+you have another option. Import `UniversalProvider` from
+`@walletconnect/universal-provider` and check `provider instanceof UniversalProvider`.
+Only if that check and a fresh `canSend()` for Moonbeam pass, call
+`provider.setDefaultChain("eip155:1284")`. This changes where the app routes
+requests. It neither switches the wallet’s network nor grants access.
+
+### When the wallet adds a whole platform
+
+After a Polkadot-only approval, an Ethereum account can appear even though
+`eth_chainId` fails because the provider lacks Ethereum configuration.
+Restoring that session can repeat the error. Disconnect and pair again with
+both platforms configured and approved.
 
 ## Pair from a modal drawer
 
