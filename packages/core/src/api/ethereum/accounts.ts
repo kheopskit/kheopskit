@@ -1,3 +1,4 @@
+import type UniversalProvider from "@walletconnect/universal-provider";
 import {
 	BehaviorSubject,
 	combineLatest,
@@ -484,24 +485,13 @@ const wrapWalletConnectProvider = (
 
 		const params = structuredClone(next.params);
 		const { signer, chainId } = getTarget(Array.isArray(params) ? params : []);
-		let switched = false;
-		const onSwitch = () => {
-			switched = true;
-		};
-		provider.on("chainChanged", onSwitch);
-		let activeChain: unknown;
-		try {
-			activeChain = await provider.request(
-				{ method: "eth_chainId" },
-				caipNetworkId,
-			);
-		} finally {
-			provider.off("chainChanged", onSwitch);
-		}
+		const activeChain = await provider.request(
+			{ method: "eth_chainId" },
+			caipNetworkId,
+		);
 
 		const session = provider.session;
 		if (
-			switched ||
 			!isCurrent() ||
 			!matchesNetwork(activeChain, caipNetworkId) ||
 			(chainId !== undefined && !matchesNetwork(chainId, caipNetworkId)) ||
@@ -525,11 +515,6 @@ const wrapWalletConnectProvider = (
 
 const sameAddresses = (a: string[], b: string[]) =>
 	a.length === b.length && a.every((addr, i) => addr === b[i]);
-
-const selectedNetworks = new WeakMap<
-	WalletConnectProvider,
-	{ id: string | undefined }
->();
 
 const getWalletConnectAccounts$ = (
 	wallet: LiveWalletConnectWallet,
@@ -571,7 +556,12 @@ const getWalletConnectAccounts$ = (
 				return undefined;
 			};
 
-			const initialNetwork = readCaipNetworkId();
+			const { rpcProviders } = provider as Partial<
+				Pick<UniversalProvider, "rpcProviders">
+			>;
+			const selectedChain = rpcProviders?.eip155?.getDefaultChain();
+			const initialNetwork =
+				toCaipNetworkId(selectedChain) ?? readCaipNetworkId();
 			const selection$ = new BehaviorSubject({ id: initialNetwork });
 			let chainEventReceived = false;
 			const handleChainChanged = (chainId: unknown) => {
@@ -595,9 +585,7 @@ const getWalletConnectAccounts$ = (
 			addresses$.next(readAddresses());
 
 			const sub = combineLatest([
-				selection$.pipe(
-					tap((selection) => selectedNetworks.set(provider, selection)),
-				),
+				selection$,
 				addresses$.pipe(distinctUntilChanged(sameAddresses)),
 			])
 				.pipe(
@@ -610,7 +598,7 @@ const getWalletConnectAccounts$ = (
 								provider,
 								topic,
 								selection.id,
-								() => selectedNetworks.get(provider) === selection,
+								() => !subscriber.closed && selection$.value === selection,
 							),
 						);
 						return addresses.map((addr): EthereumAccount => {

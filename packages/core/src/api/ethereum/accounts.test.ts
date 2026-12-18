@@ -1182,7 +1182,19 @@ describe("WalletConnect signing", () => {
 		expect(http).not.toHaveBeenCalled();
 	});
 
-	it.each(["immediate", "microtask", "restart"])(
+	it("rejects a client that stopped observing network changes", async () => {
+		const { account, provider, stop, wallet, http } = await pair();
+		stop();
+		provider.setDefaultChain("eip155:137");
+		provider.setDefaultChain("eip155:1");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it.each(["immediate", "microtask", "restart", "restart on Polygon"])(
 		"publishes a new client after a rapid round trip (%s)",
 		async (timing) => {
 			const { provider, stop, wallet, http } = await pair();
@@ -1204,10 +1216,13 @@ describe("WalletConnect signing", () => {
 			);
 			const id = getWalletAccountId(WALLET_CONNECT_WALLET_ID, MOCK_ADDRESS);
 			const initial = await kit.waitForAccount(id);
-			if (timing === "restart") {
+			if (timing.startsWith("restart")) {
 				subscription.unsubscribe();
+				if (timing === "restart on Polygon")
+					provider.setDefaultChain("eip155:137");
 				subscription = kit.kheopskit$.subscribe();
-				await kit.waitForAccount(id);
+				const restarted = await kit.waitForAccount(id);
+				expect(restarted.chainId).toBe(timing === "restart" ? 1 : 137);
 			}
 			provider.setDefaultChain("eip155:137");
 			if (timing === "microtask") await Promise.resolve();
