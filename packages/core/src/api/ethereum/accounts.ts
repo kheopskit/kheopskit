@@ -1,4 +1,5 @@
 import {
+	BehaviorSubject,
 	combineLatest,
 	distinctUntilChanged,
 	firstValueFrom,
@@ -449,6 +450,7 @@ const wrapWalletConnectProvider = (
 	provider: WalletConnectProvider,
 	sessionTopic: string,
 	caipNetworkId: string | undefined,
+	isCurrent: () => boolean,
 ) => ({
 	async request(args: { method: string; params?: unknown }) {
 		const { method } = args;
@@ -456,7 +458,11 @@ const wrapWalletConnectProvider = (
 		const getTarget = signingTargetFor(method);
 		if (!getTarget) return provider.request(next, caipNetworkId);
 
-		if (!caipNetworkId || provider.session?.topic !== sessionTopic)
+		if (
+			!isCurrent() ||
+			!caipNetworkId ||
+			provider.session?.topic !== sessionTopic
+		)
 			throw new UnauthorizedProviderError(
 				new Error("Stale WalletConnect client"),
 			);
@@ -481,6 +487,7 @@ const wrapWalletConnectProvider = (
 		const session = provider.session;
 		if (
 			switched ||
+			!isCurrent() ||
 			!matchesNetwork(activeChain, caipNetworkId) ||
 			(chainId !== undefined && !matchesNetwork(chainId, caipNetworkId)) ||
 			session?.topic !== sessionTopic ||
@@ -514,7 +521,6 @@ const getWalletConnectAccounts$ = (
 
 	return getCachedObservable$(`accounts:${wallet.id}:ethereum:`, () =>
 		new Observable<EthereumAccount[]>((subscriber) => {
-			const caipNetworkId$ = new ReplaySubject<string | undefined>(1);
 			const addresses$ = new ReplaySubject<string[]>(1);
 
 			const readAddresses = (): string[] => {
@@ -545,11 +551,14 @@ const getWalletConnectAccounts$ = (
 				return undefined;
 			};
 
+			const initialNetwork = readCaipNetworkId();
+			const selection$ = new BehaviorSubject({ id: initialNetwork });
+			let chainEventReceived = false;
 			const handleChainChanged = (chainId: unknown) => {
-				const caipNetworkId = toCaipNetworkId(chainId);
-				if (caipNetworkId) {
-					caipNetworkId$.next(caipNetworkId);
-				}
+				const id = toCaipNetworkId(chainId);
+				if (!id) return;
+				chainEventReceived = true;
+				if (id !== selection$.value.id) selection$.next({ id });
 			};
 
 			const handleAccountsChanged = () => addresses$.next(readAddresses());
@@ -557,29 +566,30 @@ const getWalletConnectAccounts$ = (
 			provider.on("chainChanged", handleChainChanged);
 			provider.on("accountsChanged", handleAccountsChanged);
 			provider.on("session_update", handleAccountsChanged);
-			// Seed the chain id from the session synchronously so the account list can
-			// surface even if eth_chainId never resolves; eth_chainId then refines it.
-			// Without this seed, combineLatest below never fires when eth_chainId
-			// rejects or returns an unparseable value, and the accounts silently never
-			// appear (the injected path seeds undefined on failure for the same reason).
-			caipNetworkId$.next(readCaipNetworkId());
 			provider
-				.request({ method: "eth_chainId" }, readCaipNetworkId())
-				.then(handleChainChanged)
+				.request({ method: "eth_chainId" }, initialNetwork)
+				.then((id) => {
+					if (!chainEventReceived) handleChainChanged(id);
+				})
 				.catch(() => {});
 			addresses$.next(readAddresses());
 
 			const sub = combineLatest([
-				caipNetworkId$.pipe(distinctUntilChanged()),
+				selection$,
 				addresses$.pipe(distinctUntilChanged(sameAddresses)),
 			])
 				.pipe(
-					map(([caipNetworkId, addresses]) => {
+					map(([selection, addresses]) => {
 						const topic = provider.session?.topic;
 						if (!topic) return [];
-						const chainId = normalizeEvmChainId(caipNetworkId);
+						const chainId = normalizeEvmChainId(selection.id);
 						const transport = custom(
-							wrapWalletConnectProvider(provider, topic, caipNetworkId),
+							wrapWalletConnectProvider(
+								provider,
+								topic,
+								selection.id,
+								() => selection$.value === selection,
+							),
 						);
 						return addresses.map((addr): EthereumAccount => {
 							const client = createWalletClient({

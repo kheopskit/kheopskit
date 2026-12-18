@@ -1018,7 +1018,7 @@ describe("WalletConnect signing", () => {
 		params: [{ from: MOCK_ADDRESS, to: second }],
 	} satisfies { method: typeof method; params: [RpcTransactionRequest] };
 
-	async function pair() {
+	async function pair(onFirstAccount?: (provider: UniversalProvider) => void) {
 		const { clearAllCachedObservables } = await import(
 			"../../utils/getCachedObservable"
 		);
@@ -1057,7 +1057,12 @@ describe("WalletConnect signing", () => {
 		const accounts = getEthereumAccounts$(
 			of([createMockWalletConnectWallet(provider)]),
 		);
-		const subscription = accounts.subscribe();
+		let first = true;
+		const subscription = accounts.subscribe(() => {
+			if (!first) return;
+			first = false;
+			onFirstAccount?.(provider);
+		});
 		onTestFinished(() => {
 			subscription.unsubscribe();
 			vi.restoreAllMocks();
@@ -1140,6 +1145,34 @@ describe("WalletConnect signing", () => {
 		});
 		expect(wallet).not.toHaveBeenCalled();
 		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:137",
+			request: transaction,
+		});
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("does not revive the old client when switching back", async () => {
+		const { account, provider, current, wallet, http } = await pair();
+		provider.setDefaultChain("eip155:137");
+		provider.setDefaultChain("eip155:1");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps a network switch made before the initial network read resolves", async () => {
+		const { current, wallet, http } = await pair((provider) =>
+			provider.setDefaultChain("eip155:137"),
+		);
+		const selected = await current();
+		expect(await selected.getChainId()).toBe(137);
+		await selected.request(transaction);
 		expect(wallet).toHaveBeenCalledWith({
 			topic: "test",
 			chainId: "eip155:137",
