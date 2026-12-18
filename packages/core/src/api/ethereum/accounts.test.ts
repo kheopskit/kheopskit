@@ -1,9 +1,13 @@
+import { EventEmitter } from "node:events";
+import UniversalProvider from "@walletconnect/universal-provider";
 import { filter, firstValueFrom, of, take, toArray } from "rxjs";
-import { describe, expect, it, vi } from "vitest";
+import type { RpcTransactionRequest } from "viem";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
 import { AccessRevoked } from "../reconnect";
 import type { WalletConnectProvider } from "../types";
+import { pairingNamespaces } from "../walletconnect/networks";
 import type { EthereumAccount, EthereumInjectedWallet } from "./types";
 
 // Valid Ethereum address for tests
@@ -70,7 +74,7 @@ const createMockInjectedWallet = (
 // The single platform-less WalletConnect connector, configured to carry the
 // eip155 namespace.
 const createMockWalletConnectWallet = (
-	provider: ReturnType<typeof createMockProvider>,
+	provider: ReturnType<typeof createMockProvider> | UniversalProvider,
 	overrides: Partial<LiveWalletConnectWallet> = {},
 ): LiveWalletConnectWallet => ({
 	type: "walletconnect",
@@ -995,5 +999,162 @@ describe("Ethereum chain ID tracking", () => {
 
 			expect(accounts).toHaveLength(0);
 		});
+	});
+});
+
+describe("WalletConnect signing", () => {
+	type Namespaces = NonNullable<UniversalProvider["session"]>["namespaces"];
+	const address = MOCK_ADDRESS.toLowerCase();
+	const second = "0x1111111111111111111111111111111111111111";
+	const method = "eth_sendTransaction";
+	const grant = {
+		accounts: [`eip155:1:${address}`, `eip155:137:${address}`],
+		methods: [method, "personal_sign"],
+		events: [],
+	};
+	const revoked = { ...grant, methods: ["eth_accounts"] };
+	const transaction = {
+		method,
+		params: [{ from: MOCK_ADDRESS, to: second }],
+	} satisfies { method: typeof method; params: [RpcTransactionRequest] };
+
+	async function pair() {
+		const { clearAllCachedObservables } = await import(
+			"../../utils/getCachedObservable"
+		);
+		clearAllCachedObservables();
+		const { getEthereumAccounts$ } = await import("./accounts");
+		let session = {
+			topic: "test",
+			namespaces: { eip155: grant } as Namespaces,
+		};
+		const wallet = vi.fn().mockResolvedValue("0x01");
+		const client = Object.assign(new EventEmitter(), {
+			core: {
+				projectId: "test",
+				storage: { getItem: vi.fn(), setItem: vi.fn(), getKeys: () => [] },
+			},
+			pairing: { getAll: () => [] },
+			session: { getAll: () => [], get: () => session },
+			connect: async () => ({ approval: async () => session }),
+			request: wallet,
+		});
+		const provider = await UniversalProvider.init({
+			client: client as unknown as UniversalProvider["client"],
+			disableProviderPing: true,
+		});
+		await provider.connect({
+			optionalNamespaces: pairingNamespaces([
+				{ caipNetworkId: "eip155:1", rpcUrl: "https://mainnet.invalid" },
+				{ caipNetworkId: "eip155:137", rpcUrl: "https://polygon.invalid" },
+			]),
+		});
+		const http = vi.fn().mockResolvedValue("0x17");
+		const ethereum = provider.rpcProviders.eip155;
+		if (!ethereum) throw new Error("Missing Ethereum provider");
+		for (const rpc of Object.values(ethereum.httpProviders))
+			vi.spyOn(rpc, "request").mockImplementation(http);
+		const accounts = getEthereumAccounts$(
+			of([createMockWalletConnectWallet(provider)]),
+		);
+		const subscription = accounts.subscribe();
+		onTestFinished(() => {
+			subscription.unsubscribe();
+			vi.restoreAllMocks();
+			clearAllCachedObservables();
+		});
+		const current = async () => {
+			const [account] = await firstValueFrom(accounts);
+			if (!account || account.isPlaceholder) throw new Error("Missing account");
+			return account.client;
+		};
+		const update = (namespaces: Namespaces) => {
+			session = { ...session, namespaces };
+			client.emit("session_update", {
+				topic: session.topic,
+				params: { namespaces },
+			});
+		};
+		return {
+			provider,
+			update,
+			current,
+			account: await current(),
+			wallet,
+			http,
+		};
+	}
+
+	it("routes a restored chain-specific grant to the wallet and reads to HTTP", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ eip155: revoked });
+		update({ "eip155:1": { ...grant, accounts: [`eip155:1:${address}`] } });
+		await account.request(transaction);
+		expect(http).not.toHaveBeenCalled();
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:1",
+			request: transaction,
+		});
+		await expect(
+			account.request({ method: "eth_estimateGas", params: [{ to: second }] }),
+		).resolves.toBe("0x17");
+		expect(http).toHaveBeenCalledOnce();
+	});
+
+	it("requires the requested account and method in one grant on the selected chain", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({
+			eip155: revoked,
+			"eip155:1": { ...grant, accounts: [`eip155:1:${second}`] },
+		});
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await account.signMessage({ account: second, message: "test" });
+		expect(wallet).toHaveBeenCalledWith(
+			expect.objectContaining({
+				request: { method: "personal_sign", params: ["0x74657374", second] },
+			}),
+		);
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("rejects a replaced session even with the same address and permissions", async () => {
+		const { account, provider, wallet, http } = await pair();
+		if (!provider.session) throw new Error("Missing session");
+		provider.session.topic = "replacement";
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("requires the refreshed client after switching between two approved chains", async () => {
+		const { account, provider, current, wallet, http } = await pair();
+		provider.setDefaultChain("eip155:137");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:137",
+			request: transaction,
+		});
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps viem's alternative transaction method off HTTP when the wallet lacks it", async () => {
+		const { account, wallet, http } = await pair();
+		wallet.mockRejectedValueOnce({ code: -32601, message: "Method not found" });
+		await expect(
+			account.sendTransaction({ chain: null, to: second, value: 0n }),
+		).rejects.toThrow();
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
 	});
 });
