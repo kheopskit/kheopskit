@@ -1025,7 +1025,13 @@ describe("WalletConnect signing", () => {
 		params: [{ from: MOCK_ADDRESS, to: second }],
 	} satisfies { method: typeof method; params: [RpcTransactionRequest] };
 
-	async function pair(onFirstAccount?: (provider: UniversalProvider) => void) {
+	const devnet = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+	const mainnet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+
+	async function pair(
+		onFirstAccount?: (provider: UniversalProvider) => void,
+		extra: Namespaces = {},
+	) {
 		const { clearAllCachedObservables } = await import(
 			"../../utils/getCachedObservable"
 		);
@@ -1033,7 +1039,7 @@ describe("WalletConnect signing", () => {
 		const { getEthereumAccounts$ } = await import("./accounts");
 		let session = {
 			topic: "test",
-			namespaces: { eip155: grant } as Namespaces,
+			namespaces: { eip155: grant, ...extra } as Namespaces,
 		};
 		const wallet = vi.fn().mockResolvedValue("0x01");
 		const client = Object.assign(new EventEmitter(), {
@@ -1054,13 +1060,16 @@ describe("WalletConnect signing", () => {
 			optionalNamespaces: pairingNamespaces([
 				{ caipNetworkId: "eip155:1", rpcUrl: "https://mainnet.invalid" },
 				{ caipNetworkId: "eip155:137", rpcUrl: "https://polygon.invalid" },
+				{ caipNetworkId: devnet, rpcUrl: "https://devnet.invalid" },
+				{ caipNetworkId: mainnet, rpcUrl: "https://solana.invalid" },
 			]),
 		});
 		const http = vi.fn().mockResolvedValue("0x17");
 		const ethereum = provider.rpcProviders.eip155;
 		if (!ethereum) throw new Error("Missing Ethereum provider");
-		for (const rpc of Object.values(ethereum.httpProviders))
-			vi.spyOn(rpc, "request").mockImplementation(http);
+		for (const network of Object.values(provider.rpcProviders))
+			for (const rpc of Object.values(network.httpProviders))
+				vi.spyOn(rpc, "request").mockImplementation(http);
 		const wallets = new BehaviorSubject([
 			createMockWalletConnectWallet(provider),
 		]);
@@ -1148,6 +1157,43 @@ describe("WalletConnect signing", () => {
 		});
 		await (await current()).request(transaction);
 		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps the Ethereum client when Solana switches networks", async () => {
+		const { provider, current, account, wallet, http } = await pair(undefined, {
+			solana: {
+				accounts: [`${devnet}:test`, `${mainnet}:test`],
+				methods: [],
+				events: [],
+			},
+		});
+		provider.setDefaultChain(devnet);
+		provider.setDefaultChain(mainnet);
+		const selected = await current();
+		expect(await selected.getChainId()).toBe(1);
+		await selected.request(transaction);
+		expect(selected).toBe(account);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("uses the approved transaction method after the wallet removes a successful fallback", async () => {
+		const { current, wallet, http, update } = await pair();
+		update({
+			eip155: { ...grant, methods: [method, "wallet_sendTransaction"] },
+		});
+		const send = async () =>
+			(await current()).sendTransaction({ chain: null, to: second, value: 0n });
+		wallet.mockRejectedValueOnce({ code: -32601, message: "Method not found" });
+		await send();
+		update({ eip155: grant });
+		await send();
+		expect(wallet.mock.calls.map(([call]) => call.request.method)).toEqual([
+			method,
+			"wallet_sendTransaction",
+			method,
+		]);
 		expect(http).not.toHaveBeenCalled();
 	});
 

@@ -63,8 +63,13 @@ const normalizeEvmChainId = (value: unknown): number | undefined => {
 };
 
 const toCaipNetworkId = (value: unknown): string | undefined => {
+	if (
+		typeof value === "string" &&
+		!/^(?:eip155:)?(?:0x[0-9a-f]+|[0-9]+)$/i.test(value)
+	)
+		return undefined;
 	const chainId = normalizeEvmChainId(value);
-	return chainId === undefined ? undefined : `eip155:${chainId}`;
+	return Number.isSafeInteger(chainId) ? `eip155:${chainId}` : undefined;
 };
 
 type ReportedAccounts = {
@@ -600,19 +605,21 @@ const getWalletConnectAccounts$ = (
 				emit();
 			};
 
-			const handleAccountsChanged = () => {
+			const refreshAccounts = (sessionUpdated: boolean) => {
 				const topic = provider.session?.topic;
 				const next = readAddresses();
 				if (topic !== selection.topic) {
 					selection = { id: readCaipNetworkId(), topic };
-				} else if (sameAddresses(addresses, next)) return;
+				} else if (!sessionUpdated && sameAddresses(addresses, next)) return;
 				addresses = next;
 				emit();
 			};
+			const handleAccountsChanged = () => refreshAccounts(false);
+			const handleSessionUpdate = () => refreshAccounts(true);
 
 			provider.on("chainChanged", handleChainChanged);
 			provider.on("accountsChanged", handleAccountsChanged);
-			provider.on("session_update", handleAccountsChanged);
+			provider.on("session_update", handleSessionUpdate);
 			const initial = selection;
 			provider
 				.request({ method: "eth_chainId" }, initial.id)
@@ -626,7 +633,7 @@ const getWalletConnectAccounts$ = (
 			return () => {
 				provider.off("chainChanged", handleChainChanged);
 				provider.off("accountsChanged", handleAccountsChanged);
-				provider.off("session_update", handleAccountsChanged);
+				provider.off("session_update", handleSessionUpdate);
 			};
 		}).pipe(shareReplay({ refCount: true, bufferSize: 1 })),
 	);
