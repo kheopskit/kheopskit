@@ -1,9 +1,20 @@
-import { filter, firstValueFrom, of, take, toArray } from "rxjs";
-import { describe, expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import UniversalProvider from "@walletconnect/universal-provider";
+import {
+	BehaviorSubject,
+	filter,
+	firstValueFrom,
+	of,
+	take,
+	toArray,
+} from "rxjs";
+import type { RpcTransactionRequest } from "viem";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
 import type { LiveWalletConnectWallet } from "../platformAccounts";
 import { AccessRevoked } from "../reconnect";
 import type { WalletConnectProvider } from "../types";
+import { pairingNamespaces } from "../walletconnect/networks";
 import type { EthereumAccount, EthereumInjectedWallet } from "./types";
 
 // Valid Ethereum address for tests
@@ -70,7 +81,7 @@ const createMockInjectedWallet = (
 // The single platform-less WalletConnect connector, configured to carry the
 // eip155 namespace.
 const createMockWalletConnectWallet = (
-	provider: ReturnType<typeof createMockProvider>,
+	provider: ReturnType<typeof createMockProvider> | UniversalProvider,
 	overrides: Partial<LiveWalletConnectWallet> = {},
 ): LiveWalletConnectWallet => ({
 	type: "walletconnect",
@@ -995,5 +1006,438 @@ describe("Ethereum chain ID tracking", () => {
 
 			expect(accounts).toHaveLength(0);
 		});
+	});
+});
+
+describe("WalletConnect signing", () => {
+	type Namespaces = NonNullable<UniversalProvider["session"]>["namespaces"];
+	const address = MOCK_ADDRESS.toLowerCase();
+	const second = "0x1111111111111111111111111111111111111111";
+	const method = "eth_sendTransaction";
+	const grant = {
+		accounts: [`eip155:1:${address}`, `eip155:137:${address}`],
+		methods: [method, "personal_sign"],
+		events: [],
+	};
+	const revoked = { ...grant, methods: ["eth_accounts"] };
+	const transaction = {
+		method,
+		params: [{ from: MOCK_ADDRESS, to: second }],
+	} satisfies { method: typeof method; params: [RpcTransactionRequest] };
+
+	const devnet = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+	const mainnet = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+
+	async function pair(
+		onFirstAccount?: (provider: UniversalProvider) => void,
+		extra: Namespaces = {},
+	) {
+		const { clearAllCachedObservables } = await import(
+			"../../utils/getCachedObservable"
+		);
+		clearAllCachedObservables();
+		const { getEthereumAccounts$ } = await import("./accounts");
+		let session = {
+			topic: "test",
+			namespaces: { eip155: grant, ...extra } as Namespaces,
+		};
+		const wallet = vi.fn().mockResolvedValue("0x01");
+		const client = Object.assign(new EventEmitter(), {
+			core: {
+				projectId: "test",
+				storage: { getItem: vi.fn(), setItem: vi.fn(), getKeys: () => [] },
+			},
+			pairing: { getAll: () => [] },
+			session: { getAll: () => [], get: () => session },
+			connect: async () => ({ approval: async () => session }),
+			request: wallet,
+		});
+		const provider = await UniversalProvider.init({
+			client: client as unknown as UniversalProvider["client"],
+			disableProviderPing: true,
+		});
+		await provider.connect({
+			optionalNamespaces: pairingNamespaces([
+				{ caipNetworkId: "eip155:1", rpcUrl: "https://mainnet.invalid" },
+				{ caipNetworkId: "eip155:137", rpcUrl: "https://polygon.invalid" },
+				{ caipNetworkId: devnet, rpcUrl: "https://devnet.invalid" },
+				{ caipNetworkId: mainnet, rpcUrl: "https://solana.invalid" },
+			]),
+		});
+		const http = vi.fn().mockResolvedValue("0x17");
+		const ethereum = provider.rpcProviders.eip155;
+		if (!ethereum) throw new Error("Missing Ethereum provider");
+		for (const network of Object.values(provider.rpcProviders))
+			for (const rpc of Object.values(network.httpProviders))
+				vi.spyOn(rpc, "request").mockImplementation(http);
+		const wallets = new BehaviorSubject([
+			createMockWalletConnectWallet(provider),
+		]);
+		const accounts = getEthereumAccounts$(wallets);
+		let first = true;
+		const subscription = accounts.subscribe(() => {
+			if (!first) return;
+			first = false;
+			onFirstAccount?.(provider);
+		});
+		onTestFinished(() => {
+			subscription.unsubscribe();
+			vi.restoreAllMocks();
+			clearAllCachedObservables();
+		});
+		const current = async () => {
+			const [account] = await firstValueFrom(accounts);
+			if (!account || account.isPlaceholder) throw new Error("Missing account");
+			return account.client;
+		};
+		const update = (namespaces: Namespaces) => {
+			session = { ...session, namespaces };
+			client.emit("session_update", {
+				topic: session.topic,
+				params: { namespaces },
+			});
+		};
+		return {
+			provider,
+			wallets,
+			update,
+			current,
+			account: await current(),
+			stop: () => subscription.unsubscribe(),
+			wallet,
+			http,
+		};
+	}
+
+	it("routes a restored chain-specific grant to the wallet and reads to HTTP", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ eip155: revoked });
+		update({ "eip155:1": { ...grant, accounts: [`eip155:1:${address}`] } });
+		await account.request(transaction);
+		expect(http).not.toHaveBeenCalled();
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:1",
+			request: transaction,
+		});
+		await expect(
+			account.request({ method: "eth_estimateGas", params: [{ to: second }] }),
+		).resolves.toBe("0x17");
+		expect(http).toHaveBeenCalledOnce();
+	});
+
+	it("requires the requested account and method in one grant on the selected chain", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({
+			eip155: revoked,
+			"eip155:1": { ...grant, accounts: [`eip155:1:${second}`] },
+		});
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await account.signMessage({ account: second, message: "test" });
+		expect(wallet).toHaveBeenCalledWith(
+			expect.objectContaining({
+				request: { method: "personal_sign", params: ["0x74657374", second] },
+			}),
+		);
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("refreshes the client when another platform joins the session", async () => {
+		const { provider, account, wallets, current, wallet, http } = await pair();
+		wallets.next([
+			createMockWalletConnectWallet(provider, {
+				platforms: ["polkadot", "ethereum"],
+			}),
+		]);
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps the Ethereum client when Solana switches networks", async () => {
+		const { provider, current, account, wallet, http } = await pair(undefined, {
+			solana: {
+				accounts: [`${devnet}:test`, `${mainnet}:test`],
+				methods: [],
+				events: [],
+			},
+		});
+		provider.setDefaultChain(devnet);
+		provider.setDefaultChain(mainnet);
+		const selected = await current();
+		expect(await selected.getChainId()).toBe(1);
+		await selected.request(transaction);
+		expect(selected).toBe(account);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("uses the approved transaction method after the wallet removes a successful fallback", async () => {
+		const { current, wallet, http, update } = await pair();
+		update({
+			eip155: { ...grant, methods: [method, "wallet_sendTransaction"] },
+		});
+		const send = async () =>
+			(await current()).sendTransaction({ chain: null, to: second, value: 0n });
+		wallet.mockRejectedValueOnce({ code: -32601, message: "Method not found" });
+		await send();
+		update({ eip155: grant });
+		await send();
+		expect(wallet.mock.calls.map(([call]) => call.request.method)).toEqual([
+			method,
+			"wallet_sendTransaction",
+			method,
+		]);
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("replaces the client when the session changes with the same address and permissions", async () => {
+		const { account, provider, current, wallet, http, update } = await pair();
+		if (!provider.session) throw new Error("Missing session");
+		provider.session.topic = "replacement";
+		update({ eip155: grant });
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledWith(
+			expect.objectContaining({ topic: "replacement" }),
+		);
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("requires the refreshed client after switching between two approved chains", async () => {
+		const { account, provider, current, wallet, http } = await pair();
+		provider.setDefaultChain("eip155:137");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:137",
+			request: transaction,
+		});
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("does not revive the old client when switching back", async () => {
+		const { account, provider, current, wallet, http } = await pair();
+		provider.setDefaultChain("eip155:137");
+		provider.setDefaultChain("eip155:1");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps a network switch made before the initial network read resolves", async () => {
+		const { current, wallet, http } = await pair((provider) =>
+			provider.setDefaultChain("eip155:137"),
+		);
+		const selected = await current();
+		expect(await selected.getChainId()).toBe(137);
+		await selected.request(transaction);
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:137",
+			request: transaction,
+		});
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("rejects a client that stopped observing network changes", async () => {
+		const { account, provider, stop, wallet, http } = await pair();
+		stop();
+		provider.setDefaultChain("eip155:137");
+		provider.setDefaultChain("eip155:1");
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it.each(["immediate", "microtask", "restart", "restart on Polygon"])(
+		"publishes a new client after a rapid round trip (%s)",
+		async (timing) => {
+			const { provider, stop, wallet, http } = await pair();
+			stop();
+			const { createKheopskit } = await import("../instance");
+			const { ethereum } = await import("./plugin");
+			const kit = createKheopskit({
+				platforms: [{ ...ethereum(), getWallets$: () => of([]) }],
+				walletConnect: {
+					type: "walletconnect",
+					metadata: { name: "Test", description: "", url: "", icons: [] },
+					getWallet$: () => of(createMockWalletConnectWallet(provider)),
+				},
+			});
+			let subscription = kit.kheopskit$.subscribe();
+			onTestFinished(() => subscription.unsubscribe());
+			const { getWalletAccountId } = await import(
+				"../../utils/WalletAccountId"
+			);
+			const id = getWalletAccountId(WALLET_CONNECT_WALLET_ID, MOCK_ADDRESS);
+			const initial = await kit.waitForAccount(id);
+			if (timing.startsWith("restart")) {
+				subscription.unsubscribe();
+				if (timing === "restart on Polygon")
+					provider.setDefaultChain("eip155:137");
+				subscription = kit.kheopskit$.subscribe();
+				const restarted = await kit.waitForAccount(id);
+				expect(restarted.chainId).toBe(timing === "restart" ? 1 : 137);
+			}
+			provider.setDefaultChain("eip155:137");
+			if (timing === "microtask") await Promise.resolve();
+			provider.setDefaultChain("eip155:1");
+			const refreshed = await kit.waitForAccount(id);
+			await expect(initial.client.request(transaction)).rejects.toMatchObject({
+				code: 4100,
+			});
+			expect(refreshed.client).not.toBe(initial.client);
+			await refreshed.client.request(transaction);
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([`eip155:1:${second}`, `eip155:137:${address}`])(
+		"preserves the wallet error when the retry method is granted only to %s",
+		async (other) => {
+			const { account, wallet, http, update } = await pair();
+			update({
+				eip155: {
+					...grant,
+					accounts: [other],
+					methods: ["wallet_sendTransaction"],
+				},
+				"eip155:1": { ...grant, accounts: [`eip155:1:${address}`] },
+			});
+			wallet.mockRejectedValueOnce({
+				code: -32602,
+				message: "Wallet transaction error",
+			});
+			await expect(
+				account.sendTransaction({ chain: null, to: second, value: 0n }),
+			).rejects.toMatchObject({ cause: { code: -32602 } });
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([-32000, -32601, -32602, -32004])(
+		"preserves wallet error %i when viem probes an unsupported transaction method",
+		async (code) => {
+			const { account, wallet, http } = await pair();
+			wallet.mockRejectedValueOnce({
+				code,
+				message: "Wallet transaction error",
+			});
+			await expect(
+				account.sendTransaction({ chain: null, to: second, value: 0n }),
+			).rejects.toMatchObject({ cause: { code } });
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(["chain", "permission"])(
+		"rejects a %s change during the network check",
+		async (change) => {
+			const { account, provider, update, wallet, http } = await pair();
+			vi.spyOn(provider, "request").mockImplementationOnce(async () => {
+				if (change === "chain") provider.setDefaultChain("eip155:137");
+				else update({ eip155: revoked });
+				return 1;
+			});
+			await expect(account.request(transaction)).rejects.toMatchObject({
+				code: 4100,
+			});
+			expect(wallet).not.toHaveBeenCalled();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it("rejects an unapproved explicit signer and a grant for another chain", async () => {
+		const { account, wallet, http, update } = await pair();
+		await expect(
+			account.signMessage({ account: second, message: "test" }),
+		).rejects.toMatchObject({ code: 4100 });
+		update({ "eip155:137": { ...grant, accounts: [`eip155:137:${address}`] } });
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("checks the network in a batch before handing it to WalletConnect", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ eip155: { ...grant, methods: ["wallet_sendCalls"] } });
+		const batch = {
+			from: MOCK_ADDRESS,
+			calls: [{ to: second }],
+			version: "2.0.0",
+			atomicRequired: false,
+		} as const;
+		await expect(
+			account.request({
+				method: "wallet_sendCalls",
+				params: [{ ...batch, chainId: "0x89" }],
+			}),
+		).rejects.toMatchObject({ code: 4100 });
+		expect(wallet).not.toHaveBeenCalled();
+		const selectedBatch = { ...batch, chainId: "0x1" } as const;
+		await account.request({
+			method: "wallet_sendCalls",
+			params: [selectedBatch],
+		});
+		expect(wallet).toHaveBeenCalledWith({
+			topic: "test",
+			chainId: "eip155:1",
+			request: { method: "wallet_sendCalls", params: [selectedBatch] },
+		});
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps typed data on the session and checks the signer in the first parameter", async () => {
+		const { account, update, wallet, http } = await pair();
+		const method = "eth_signTypedData_v4";
+		update({ eip155: revoked });
+		update({
+			"eip155:1": {
+				accounts: [`eip155:1:${address}`],
+				methods: [method],
+				events: [],
+			},
+		});
+		await expect(
+			account.request({ method, params: [second, "{}"] }),
+		).rejects.toMatchObject({ code: 4100 });
+		await account.request({ method, params: [MOCK_ADDRESS, "{}"] });
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("does not borrow permission from a different network's namespace", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ "eip155:137": grant });
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
 	});
 });

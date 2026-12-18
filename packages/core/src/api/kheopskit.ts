@@ -32,6 +32,7 @@ import { resolveConfig } from "./config";
 import { createDeferredConnects } from "./deferredConnects";
 import { abortedError, walletPendingError } from "./errors";
 import { getHydratedSnapshot } from "./hydration";
+import { walletConnectEthereumClient } from "./platformAccounts";
 import { reconnectCandidates$ } from "./reconnectPolicy";
 import { createKheopskitStore } from "./store";
 import type {
@@ -670,6 +671,7 @@ const statesEqual = (a: KheopskitState, b: KheopskitState): boolean =>
 		return (
 			!!other &&
 			acc.isPlaceholder === other.isPlaceholder &&
-			accountChangeKey(acc) === accountChangeKey(other)
+			accountChangeKey(acc) === accountChangeKey(other) &&
+			walletConnectEthereumClient(acc) === walletConnectEthereumClient(other)
 		);
 	});

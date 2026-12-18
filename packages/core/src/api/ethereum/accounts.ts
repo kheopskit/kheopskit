@@ -1,6 +1,5 @@
 import {
 	combineLatest,
-	distinctUntilChanged,
 	firstValueFrom,
 	map,
 	Observable,
@@ -16,6 +15,9 @@ import {
 	custom,
 	type EIP1193Provider,
 	getAddress,
+	isAddress,
+	MethodNotSupportedRpcError,
+	UnauthorizedProviderError,
 } from "viem";
 import { getWalletAccountId } from "../../utils";
 import { getCachedObservable$ } from "../../utils/getCachedObservable";
@@ -26,7 +28,7 @@ import {
 	type LiveWalletConnectWallet,
 } from "../platformAccounts";
 import { AccessRevoked } from "../reconnect";
-import type { WalletConnectWallet } from "../types";
+import type { WalletConnectProvider, WalletConnectWallet } from "../types";
 import type {
 	EthereumAccount,
 	EthereumInjectedWallet,
@@ -61,8 +63,13 @@ const normalizeEvmChainId = (value: unknown): number | undefined => {
 };
 
 const toCaipNetworkId = (value: unknown): string | undefined => {
+	if (
+		typeof value === "string" &&
+		!/^(?:eip155:)?(?:0x[0-9a-f]+|[0-9]+)$/i.test(value)
+	)
+		return undefined;
 	const chainId = normalizeEvmChainId(value);
-	return chainId === undefined ? undefined : `eip155:${chainId}`;
+	return Number.isSafeInteger(chainId) ? `eip155:${chainId}` : undefined;
 };
 
 type ReportedAccounts = {
@@ -382,32 +389,127 @@ const getInjectedWalletAccounts$ = (
 	);
 };
 
+type SigningTarget = { signer: unknown; chainId?: unknown };
+
+const signingTargetFor = (
+	method: string,
+): ((params: unknown[]) => SigningTarget) | undefined => {
+	switch (method) {
+		case "personal_sign":
+			return ([, signer]) => ({ signer });
+		case "eth_signTypedData":
+		case "eth_signTypedData_v1":
+			return ([first, second]) => ({
+				signer: Array.isArray(first) ? second : first,
+			});
+		case "eth_sign":
+		case "eth_signTypedData_v3":
+		case "eth_signTypedData_v4":
+			return ([signer]) => ({ signer });
+		case "eth_sendTransaction":
+		case "wallet_sendTransaction":
+		case "wallet_sendCalls":
+		case "eth_signTransaction":
+			return ([transaction]) => {
+				if (
+					!transaction ||
+					typeof transaction !== "object" ||
+					!("from" in transaction)
+				)
+					return { signer: undefined };
+				return {
+					signer: transaction.from,
+					chainId: "chainId" in transaction ? transaction.chainId : undefined,
+				};
+			};
+		default:
+			return undefined;
+	}
+};
+
+const matchesNetwork = (value: unknown, network: string) => {
+	if (typeof value === "string" && !/^(?:0x[0-9a-f]+|[0-9]+)$/i.test(value))
+		return false;
+	const id = normalizeEvmChainId(value);
+	return Number.isSafeInteger(id) && network === `eip155:${id}`;
+};
+
+const requireSigningGrant = (
+	{ namespaces }: NonNullable<WalletConnectProvider["session"]>,
+	network: string,
+	method: string,
+	signer: unknown,
+) => {
+	if (typeof signer !== "string" || !isAddress(signer, { strict: false }))
+		throw new UnauthorizedProviderError(
+			new Error("Missing WalletConnect signer"),
+		);
+	const target = `${network}:${signer.toLowerCase()}`;
+	const grants = [namespaces.eip155, namespaces[network]].filter((grant) =>
+		grant?.accounts?.some((account) => account.toLowerCase() === target),
+	);
+	if (grants.some((grant) => grant?.methods?.includes(method))) return;
+
+	if (method === "wallet_sendTransaction" && grants.length)
+		throw new MethodNotSupportedRpcError(
+			new Error("WalletConnect method unavailable"),
+			{ method },
+		);
+	throw new UnauthorizedProviderError(
+		new Error("No matching WalletConnect grant"),
+	);
+};
+
 const wrapWalletConnectProvider = (
-	provider: EIP1193Provider,
+	provider: WalletConnectProvider,
 	sessionTopic: string,
 	caipNetworkId: string | undefined,
-): EIP1193Provider => {
-	return new Proxy(provider, {
-		get(target, prop, receiver) {
-			if (prop !== "request") return Reflect.get(target, prop, receiver);
+	isCurrent: () => boolean,
+) => ({
+	async request(args: { method: string; params?: unknown }) {
+		const next = { topic: sessionTopic, chainId: caipNetworkId, ...args };
+		const { method } = next;
+		const getTarget = signingTargetFor(method);
+		if (!getTarget) return provider.request(next, caipNetworkId);
 
-			// biome-ignore lint/suspicious/noExplicitAny: EIP-1193 request args
-			return (args: any) => {
-				if (!args || typeof args !== "object" || !args.method)
-					return target.request(args);
-				// Build a new object rather than mutating the caller's args: the
-				// EIP-1193 request object is owned by viem and may be frozen or reused.
-				const next = { ...args };
-				if (next.topic === undefined) next.topic = sessionTopic;
-				if (next.chainId === undefined && caipNetworkId !== undefined)
-					next.chainId = caipNetworkId;
-				return (
-					target.request as (a: unknown, chainId?: string) => Promise<unknown>
-				)(next, caipNetworkId);
-			};
-		},
-	});
-};
+		if (
+			!isCurrent() ||
+			!caipNetworkId ||
+			provider.session?.topic !== sessionTopic
+		)
+			throw new UnauthorizedProviderError(
+				new Error("Stale WalletConnect client"),
+			);
+
+		const params = structuredClone(next.params);
+		const { signer, chainId } = getTarget(Array.isArray(params) ? params : []);
+		const activeChain = await provider.request(
+			{ method: "eth_chainId" },
+			caipNetworkId,
+		);
+
+		const session = provider.session;
+		if (
+			!isCurrent() ||
+			!matchesNetwork(activeChain, caipNetworkId) ||
+			(chainId !== undefined && !matchesNetwork(chainId, caipNetworkId)) ||
+			session?.topic !== sessionTopic
+		)
+			throw new UnauthorizedProviderError(
+				new Error("No matching WalletConnect grant"),
+			);
+
+		requireSigningGrant(session, caipNetworkId, method, signer);
+		if (method === "wallet_sendCalls")
+			return provider.request({ method, params }, caipNetworkId);
+
+		return provider.client.request({
+			topic: sessionTopic,
+			chainId: caipNetworkId,
+			request: { method, params },
+		});
+	},
+});
 
 const sameAddresses = (a: string[], b: string[]) =>
 	a.length === b.length && a.every((addr, i) => addr === b[i]);
@@ -422,9 +524,6 @@ const getWalletConnectAccounts$ = (
 
 	return getCachedObservable$(`accounts:${wallet.id}:ethereum:`, () =>
 		new Observable<EthereumAccount[]>((subscriber) => {
-			const caipNetworkId$ = new ReplaySubject<string | undefined>(1);
-			const addresses$ = new ReplaySubject<string[]>(1);
-
 			const readAddresses = (): string[] => {
 				const session = provider.session;
 				if (!session) return [];
@@ -441,11 +540,18 @@ const getWalletConnectAccounts$ = (
 				return [...addresses];
 			};
 
-			// Derive the CAIP network id from the session's eip155 CAIP-10 accounts
-			// ("eip155:<ref>:<addr>") as a synchronous fallback for eth_chainId.
 			const readCaipNetworkId = (): string | undefined => {
 				const session = provider.session;
 				if (!session) return undefined;
+				const { rpcProviders } = provider as {
+					rpcProviders?: { eip155?: { getDefaultChain?: () => unknown } };
+				};
+				try {
+					const id = toCaipNetworkId(rpcProviders?.eip155?.getDefaultChain?.());
+					if (id) return id;
+				} catch {
+					// The provider may not have selected a chain yet.
+				}
 				for (const account of getSessionCaip10s(session, "eip155")) {
 					const ref = account.split(":")[1];
 					if (ref) return `eip155:${ref}`;
@@ -453,70 +559,81 @@ const getWalletConnectAccounts$ = (
 				return undefined;
 			};
 
-			const handleChainChanged = (chainId: unknown) => {
-				const caipNetworkId = toCaipNetworkId(chainId);
-				if (caipNetworkId) {
-					caipNetworkId$.next(caipNetworkId);
-				}
+			let selection = {
+				id: readCaipNetworkId(),
+				topic: provider.session?.topic,
+			};
+			let addresses = readAddresses();
+			const emit = () => {
+				const selected = selection;
+				const { id, topic } = selected;
+				if (!topic) return subscriber.next([]);
+				const chainId = normalizeEvmChainId(id);
+				const transport = custom(
+					wrapWalletConnectProvider(
+						provider,
+						topic,
+						id,
+						() => !subscriber.closed && selection === selected,
+					),
+				);
+				subscriber.next(
+					addresses.map(
+						(addr): EthereumAccount => ({
+							id: getWalletAccountId(wallet.id, addr),
+							platform: "ethereum",
+							walletName: wallet.name,
+							walletId: wallet.id,
+							address: addr as `0x${string}`,
+							client: createWalletClient({
+								account: addr as `0x${string}`,
+								transport,
+							}),
+							chainId,
+						}),
+					),
+				);
 			};
 
-			const handleAccountsChanged = () => addresses$.next(readAddresses());
+			let chainEventReceived = false;
+			const handleChainChanged = (chainId: unknown) => {
+				const id = toCaipNetworkId(chainId);
+				if (!id) return;
+				chainEventReceived = true;
+				if (id === selection.id) return;
+				selection = { ...selection, id };
+				emit();
+			};
+
+			const refreshAccounts = (sessionUpdated: boolean) => {
+				const topic = provider.session?.topic;
+				const next = readAddresses();
+				if (topic !== selection.topic) {
+					selection = { id: readCaipNetworkId(), topic };
+				} else if (!sessionUpdated && sameAddresses(addresses, next)) return;
+				addresses = next;
+				emit();
+			};
+			const handleAccountsChanged = () => refreshAccounts(false);
+			const handleSessionUpdate = () => refreshAccounts(true);
 
 			provider.on("chainChanged", handleChainChanged);
 			provider.on("accountsChanged", handleAccountsChanged);
-			provider.on("session_update", handleAccountsChanged);
-			// Seed the chain id from the session synchronously so the account list can
-			// surface even if eth_chainId never resolves; eth_chainId then refines it.
-			// Without this seed, combineLatest below never fires when eth_chainId
-			// rejects or returns an unparseable value, and the accounts silently never
-			// appear (the injected path seeds undefined on failure for the same reason).
-			caipNetworkId$.next(readCaipNetworkId());
+			provider.on("session_update", handleSessionUpdate);
+			const initial = selection;
 			provider
-				.request({ method: "eth_chainId" }, readCaipNetworkId())
-				.then(handleChainChanged)
+				.request({ method: "eth_chainId" }, initial.id)
+				.then((id) => {
+					if (!chainEventReceived && selection === initial)
+						handleChainChanged(id);
+				})
 				.catch(() => {});
-			addresses$.next(readAddresses());
-
-			const sub = combineLatest([
-				caipNetworkId$.pipe(distinctUntilChanged()),
-				addresses$.pipe(distinctUntilChanged(sameAddresses)),
-			])
-				.pipe(
-					map(([caipNetworkId, addresses]) => {
-						const chainId = normalizeEvmChainId(caipNetworkId);
-						const transport = custom(
-							wrapWalletConnectProvider(
-								provider as unknown as EIP1193Provider,
-								// biome-ignore lint/style/noNonNullAssertion: legacy
-								provider.session!.topic,
-								caipNetworkId,
-							),
-						);
-						return addresses.map((addr): EthereumAccount => {
-							const client = createWalletClient({
-								account: addr as `0x${string}`,
-								transport,
-							});
-
-							return {
-								id: getWalletAccountId(wallet.id, addr),
-								platform: "ethereum",
-								walletName: wallet.name,
-								walletId: wallet.id,
-								address: addr as `0x${string}`,
-								client,
-								chainId,
-							};
-						});
-					}),
-				)
-				.subscribe(subscriber);
+			emit();
 
 			return () => {
 				provider.off("chainChanged", handleChainChanged);
 				provider.off("accountsChanged", handleAccountsChanged);
-				provider.off("session_update", handleAccountsChanged);
-				sub.unsubscribe();
+				provider.off("session_update", handleSessionUpdate);
 			};
 		}).pipe(shareReplay({ refCount: true, bufferSize: 1 })),
 	);
