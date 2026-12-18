@@ -1157,4 +1157,87 @@ describe("WalletConnect signing", () => {
 		expect(wallet).toHaveBeenCalledOnce();
 		expect(http).not.toHaveBeenCalled();
 	});
+
+	it.each(["chain", "permission"])(
+		"rejects a %s change during the network check",
+		async (change) => {
+			const { account, provider, update, wallet, http } = await pair();
+			vi.spyOn(provider, "request").mockImplementationOnce(async () => {
+				if (change === "chain") provider.setDefaultChain("eip155:137");
+				else update({ eip155: revoked });
+				return 1;
+			});
+			await expect(account.request(transaction)).rejects.toMatchObject({
+				code: 4100,
+			});
+			expect(wallet).not.toHaveBeenCalled();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it("rejects an unapproved explicit signer and a grant for another chain", async () => {
+		const { account, wallet, http, update } = await pair();
+		await expect(
+			account.signMessage({ account: second, message: "test" }),
+		).rejects.toMatchObject({ code: 4100 });
+		update({ "eip155:137": { ...grant, accounts: [`eip155:137:${address}`] } });
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("checks the network in a batch before handing it to WalletConnect", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ eip155: { ...grant, methods: ["wallet_sendCalls"] } });
+		const batch = {
+			from: MOCK_ADDRESS,
+			calls: [{ to: second }],
+			version: "2.0.0",
+			atomicRequired: false,
+		} as const;
+		await expect(
+			account.request({
+				method: "wallet_sendCalls",
+				params: [{ ...batch, chainId: "0x89" }],
+			}),
+		).rejects.toMatchObject({ code: 4100 });
+		expect(wallet).not.toHaveBeenCalled();
+		await account.request({
+			method: "wallet_sendCalls",
+			params: [{ ...batch, chainId: "0x1" }],
+		});
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("keeps typed data on the session and checks the signer in the first parameter", async () => {
+		const { account, update, wallet, http } = await pair();
+		const method = "eth_signTypedData_v4";
+		update({ eip155: revoked });
+		update({
+			"eip155:1": {
+				accounts: [`eip155:1:${address}`],
+				methods: [method],
+				events: [],
+			},
+		});
+		await expect(
+			account.request({ method, params: [second, "{}"] }),
+		).rejects.toMatchObject({ code: 4100 });
+		await account.request({ method, params: [MOCK_ADDRESS, "{}"] });
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("does not borrow permission from a different network's namespace", async () => {
+		const { account, update, wallet, http } = await pair();
+		update({ "eip155:137": grant });
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		expect(wallet).not.toHaveBeenCalled();
+		expect(http).not.toHaveBeenCalled();
+	});
 });
