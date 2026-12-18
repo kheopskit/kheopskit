@@ -32,6 +32,7 @@ import { resolveConfig } from "./config";
 import { createDeferredConnects } from "./deferredConnects";
 import { abortedError, walletPendingError } from "./errors";
 import { getHydratedSnapshot } from "./hydration";
+import { walletConnectEthereumClient } from "./platformAccounts";
 import { reconnectCandidates$ } from "./reconnectPolicy";
 import { createKheopskitStore } from "./store";
 import type {
@@ -596,7 +597,7 @@ const persistedSnapshot = (
 // Mutable per-platform account fields that can change without the account id
 // changing. Declared locally (not imported from the platform packages) so this
 // core entry stays free of platform SDK types — see check:isolation.
-type EthereumAccountFields = { chainId?: number; client?: unknown };
+type EthereumAccountFields = { chainId?: number };
 type PolkadotAccountFields = { type?: string };
 type SolanaAccountFields = { chains?: string[] };
 
@@ -671,9 +672,6 @@ const statesEqual = (a: KheopskitState, b: KheopskitState): boolean =>
 			!!other &&
 			acc.isPlaceholder === other.isPlaceholder &&
 			accountChangeKey(acc) === accountChangeKey(other) &&
-			(acc.platform !== "ethereum" ||
-				acc.walletId !== WALLET_CONNECT_WALLET_ID ||
-				(acc as EthereumAccountFields).client ===
-					(other as EthereumAccountFields).client)
+			walletConnectEthereumClient(acc) === walletConnectEthereumClient(other)
 		);
 	});

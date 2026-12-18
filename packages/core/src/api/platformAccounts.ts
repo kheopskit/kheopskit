@@ -7,7 +7,7 @@ import {
 	shareReplay,
 } from "rxjs";
 import { getCachedObservable$ } from "../utils/getCachedObservable";
-import type { WalletId } from "../utils/WalletId";
+import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../utils/WalletId";
 import type {
 	BaseWallet,
 	BaseWalletAccount,
@@ -83,6 +83,13 @@ const sessionKey = (wallet: WalletConnectWallet): string =>
 const connectionKey = (wallet: BaseWallet | WalletConnectWallet): string =>
 	isWalletConnectWallet(wallet) ? sessionKey(wallet) : wallet.id;
 
+export const walletConnectEthereumClient = (account: BaseWalletAccount) =>
+	account.platform === "ethereum" &&
+	account.walletId === WALLET_CONNECT_WALLET_ID &&
+	"client" in account
+		? account.client
+		: undefined;
+
 /** Shared engine behind every platform's `getAccounts$`. */
 export const createPlatformAccounts$ = <
 	TWallet extends BaseWallet,
@@ -101,7 +108,12 @@ export const createPlatformAccounts$ = <
 		a.length === b.length &&
 		a.every((account, i) => {
 			const other = b[i];
-			return !!other && nameAndChangeKey(account) === nameAndChangeKey(other);
+			return (
+				!!other &&
+				nameAndChangeKey(account) === nameAndChangeKey(other) &&
+				walletConnectEthereumClient(account) ===
+					walletConnectEthereumClient(other)
+			);
 		});
 	const accountsOf = (wallet: TWallet | LiveWalletConnectWallet) =>
 		isWalletConnectWallet(wallet)

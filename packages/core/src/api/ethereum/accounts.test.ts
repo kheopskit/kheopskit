@@ -1,6 +1,13 @@
 import { EventEmitter } from "node:events";
 import UniversalProvider from "@walletconnect/universal-provider";
-import { filter, firstValueFrom, of, take, toArray } from "rxjs";
+import {
+	BehaviorSubject,
+	filter,
+	firstValueFrom,
+	of,
+	take,
+	toArray,
+} from "rxjs";
 import type { RpcTransactionRequest } from "viem";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../../utils/WalletId";
@@ -1054,9 +1061,10 @@ describe("WalletConnect signing", () => {
 		if (!ethereum) throw new Error("Missing Ethereum provider");
 		for (const rpc of Object.values(ethereum.httpProviders))
 			vi.spyOn(rpc, "request").mockImplementation(http);
-		const accounts = getEthereumAccounts$(
-			of([createMockWalletConnectWallet(provider)]),
-		);
+		const wallets = new BehaviorSubject([
+			createMockWalletConnectWallet(provider),
+		]);
+		const accounts = getEthereumAccounts$(wallets);
 		let first = true;
 		const subscription = accounts.subscribe(() => {
 			if (!first) return;
@@ -1082,6 +1090,7 @@ describe("WalletConnect signing", () => {
 		};
 		return {
 			provider,
+			wallets,
 			update,
 			current,
 			account: await current(),
@@ -1127,14 +1136,34 @@ describe("WalletConnect signing", () => {
 		expect(http).not.toHaveBeenCalled();
 	});
 
-	it("rejects a replaced session even with the same address and permissions", async () => {
-		const { account, provider, wallet, http } = await pair();
+	it("refreshes the client when another platform joins the session", async () => {
+		const { provider, account, wallets, current, wallet, http } = await pair();
+		wallets.next([
+			createMockWalletConnectWallet(provider, {
+				platforms: ["polkadot", "ethereum"],
+			}),
+		]);
+		await expect(account.request(transaction)).rejects.toMatchObject({
+			code: 4100,
+		});
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledOnce();
+		expect(http).not.toHaveBeenCalled();
+	});
+
+	it("replaces the client when the session changes with the same address and permissions", async () => {
+		const { account, provider, current, wallet, http, update } = await pair();
 		if (!provider.session) throw new Error("Missing session");
 		provider.session.topic = "replacement";
+		update({ eip155: grant });
 		await expect(account.request(transaction)).rejects.toMatchObject({
 			code: 4100,
 		});
 		expect(wallet).not.toHaveBeenCalled();
+		await (await current()).request(transaction);
+		expect(wallet).toHaveBeenCalledWith(
+			expect.objectContaining({ topic: "replacement" }),
+		);
 		expect(http).not.toHaveBeenCalled();
 	});
 
@@ -1233,6 +1262,30 @@ describe("WalletConnect signing", () => {
 			});
 			expect(refreshed.client).not.toBe(initial.client);
 			await refreshed.client.request(transaction);
+			expect(wallet).toHaveBeenCalledOnce();
+			expect(http).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([`eip155:1:${second}`, `eip155:137:${address}`])(
+		"preserves the wallet error when the retry method is granted only to %s",
+		async (other) => {
+			const { account, wallet, http, update } = await pair();
+			update({
+				eip155: {
+					...grant,
+					accounts: [other],
+					methods: ["wallet_sendTransaction"],
+				},
+				"eip155:1": { ...grant, accounts: [`eip155:1:${address}`] },
+			});
+			wallet.mockRejectedValueOnce({
+				code: -32602,
+				message: "Wallet transaction error",
+			});
+			await expect(
+				account.sendTransaction({ chain: null, to: second, value: 0n }),
+			).rejects.toMatchObject({ cause: { code: -32602 } });
 			expect(wallet).toHaveBeenCalledOnce();
 			expect(http).not.toHaveBeenCalled();
 		},
