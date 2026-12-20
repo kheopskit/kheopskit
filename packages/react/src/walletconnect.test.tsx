@@ -157,33 +157,42 @@ it("leaves an approved session and a retryable error alone", async () => {
 	}
 });
 
-it("does not cancel a new attempt started as the dialog is removed", async () => {
-	const { pairing$, config } = setup();
-	const previous = vi.fn();
-	const next = vi.fn();
-	const StartNext = () => {
-		useLayoutEffect(() => {
-			pairing$.next({ status: "connecting", cancel: next });
-		}, []);
-		return null;
-	};
-	const { rerender } = render(
-		<KheopskitProvider config={config}>
-			<WalletConnectDialog cancelOnUnmount />
-		</KheopskitProvider>,
-	);
-	act(() => {
-		pairing$.next({ status: "connecting", cancel: previous });
-		rerender(
+it.each([
+	["removed", true],
+	["hidden", true],
+	["hidden", false],
+] as const)(
+	"protects a new screen's pairing when the dialog is %s (previous attempt: %s)",
+	async (transition, active) => {
+		const { pairing$, config } = setup();
+		const previous = vi.fn();
+		const next = vi.fn();
+		const StartNext = () => {
+			useLayoutEffect(() => {
+				pairing$.next({ status: "connecting", cancel: next });
+			}, []);
+			return null;
+		};
+		const view = (leaving: boolean) => (
 			<KheopskitProvider config={config}>
-				<StartNext />
-			</KheopskitProvider>,
+				{(!leaving || transition === "hidden") && (
+					<Activity mode={leaving ? "hidden" : "visible"}>
+						<WalletConnectDialog cancelOnUnmount />
+					</Activity>
+				)}
+				{leaving && <StartNext />}
+			</KheopskitProvider>
 		);
-	});
-	await Promise.resolve();
-	expect(previous).toHaveBeenCalledOnce();
-	expect(next).not.toHaveBeenCalled();
-});
+		const { rerender } = render(view(false));
+		act(() => {
+			if (active) pairing$.next({ status: "connecting", cancel: previous });
+			rerender(view(true));
+		});
+		await Promise.resolve();
+		expect(next).not.toHaveBeenCalled();
+		expect(previous).toHaveBeenCalledTimes(active ? 1 : 0);
+	},
+);
 
 it("cancels a pairing started during a Suspense fallback when the dialog later unmounts", async () => {
 	const { pairing$, config } = setup();

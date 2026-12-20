@@ -1,6 +1,16 @@
 import type { WalletConnectPairing } from "@kheopskit/core";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useWallets } from "./useWallets";
+
+const useIsomorphicLayoutEffect =
+	typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const QR = lazy(async () => ({
 	default: (await import("qrcode.react")).QRCodeSVG,
@@ -148,6 +158,7 @@ export const WalletConnectDialog = ({
 	const [pairing, setPairing] = useState<WalletConnectPairing | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const attempt = useRef<WalletConnectPairing | null>(null);
+	const departing = useRef<WalletConnectPairing | null>(null);
 	const generation = useRef(0);
 	useEffect(() => {
 		attempt.current = null;
@@ -155,20 +166,24 @@ export const WalletConnectDialog = ({
 			setPairing(null);
 			return;
 		}
-		const element = dialog.current;
 		const sub = source.subscribe((value) => {
-			// Suspense detaches the ref but leaves the dialog in the document.
-			// After removal, a new screen can start pairing before cleanup runs.
-			if (dialog.current || element?.isConnected) attempt.current = value;
+			attempt.current = value;
 			setPairing(value);
 		});
 		return () => sub.unsubscribe();
 	}, [source]);
+	useIsomorphicLayoutEffect(() => {
+		return () => {
+			// Snapshot before the next screen's layout effects can start a pairing.
+			departing.current = attempt.current;
+		};
+	}, []);
 	useEffect(() => {
 		const current = ++generation.current;
 		if (!cancelOnUnmount) return;
 		return () => {
-			const pending = attempt.current;
+			// Suspense alone runs layout cleanup but keeps this effect active.
+			const pending = departing.current;
 			if (!pending || pending.status === "error") return;
 			// Strict Mode replay and prop changes renew the effect in the same commit.
 			queueMicrotask(() => {
