@@ -154,11 +154,9 @@ export const WalletConnectDialog = ({
 	const source = useWallets().config.walletConnect?.pairing$;
 	const [pairing, setPairing] = useState<WalletConnectPairing | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const attempt = useRef<WalletConnectPairing | null>(null);
 	const latest = useRef<WalletConnectPairing | null>(null);
 	const generation = useRef(0);
 	useEffect(() => {
-		latest.current = attempt.current = null;
 		if (!source) {
 			setPairing(null);
 			return;
@@ -166,33 +164,21 @@ export const WalletConnectDialog = ({
 		const sub = source.subscribe((value) => {
 			latest.current = value;
 			setPairing(value);
-			if (dialog.current) {
-				attempt.current = value;
-				return;
-			}
-			// Both Suspense and Activity detach the ref. Only Suspense keeps the
-			// subscription, so don't adopt a new screen's pairing during a handoff.
-			queueMicrotask(() => {
-				if (!sub.closed) attempt.current = latest.current;
-			});
 		});
-		return () => sub.unsubscribe();
+		return () => {
+			sub.unsubscribe();
+			latest.current = null;
+		};
 	}, [source]);
-	useInsertionEffect(
-		() => () => {
-			// Removal can happen before a suspended dialog's deferred update.
-			// Snapshot before the next screen's layout effects start.
-			attempt.current = latest.current;
-		},
-		[],
-	);
-	useEffect(() => {
+	// Capture the outgoing attempt before the next screen's layout effects.
+	// Hiding an Activity disconnects passive effects without removing the dialog.
+	useInsertionEffect(() => {
 		const current = ++generation.current;
 		if (!cancelOnUnmount) return;
 		return () => {
-			const pending = attempt.current;
+			const pending = latest.current;
 			if (!pending || pending.status === "error") return;
-			// Strict Mode replay and prop changes renew the effect in the same commit.
+			// Defer subscriber updates past the commit and skip prop changes.
 			queueMicrotask(() => {
 				if (generation.current === current) pending.cancel();
 			});

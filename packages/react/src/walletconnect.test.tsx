@@ -10,7 +10,14 @@ import { polkadot } from "@kheopskit/core/polkadot";
 import { createMemoryStorage } from "@kheopskit/core/testing";
 import { walletConnect } from "@kheopskit/core/walletconnect";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Activity, StrictMode, Suspense, useLayoutEffect } from "react";
+import {
+	Activity,
+	StrictMode,
+	Suspense,
+	startTransition,
+	useLayoutEffect,
+} from "react";
+import { createRoot } from "react-dom/client";
 import { BehaviorSubject, of } from "rxjs";
 import { beforeAll, expect, it, vi } from "vitest";
 import { createKheopskit } from "./createKheopskit";
@@ -159,23 +166,32 @@ it("leaves an approved session and a retryable error alone", async () => {
 
 it.each([
 	["removed", true],
+	["removed in a transition", true],
+	["removed in a transition", false],
 	["hidden", true],
 	["hidden", false],
+	["hidden in a transition", true],
+	["hidden in a transition", false],
 ] as const)(
 	"protects a new screen's pairing when the dialog is %s (previous attempt: %s)",
 	async (transition, active) => {
 		const { pairing$, config } = setup();
 		const previous = vi.fn();
 		const next = vi.fn();
+		const hidden = transition.startsWith("hidden");
+		const concurrent = transition.endsWith("in a transition");
 		const StartNext = () => {
 			useLayoutEffect(() => {
-				pairing$.next({ status: "connecting", cancel: next });
+				const start = () =>
+					pairing$.next({ status: "connecting", cancel: next });
+				if (concurrent) queueMicrotask(start);
+				else start();
 			}, []);
 			return null;
 		};
 		const view = (leaving: boolean) => (
 			<KheopskitProvider config={config}>
-				{(!leaving || transition === "hidden") && (
+				{(!leaving || hidden) && (
 					<Activity mode={leaving ? "hidden" : "visible"}>
 						<WalletConnectDialog cancelOnUnmount />
 					</Activity>
@@ -183,14 +199,32 @@ it.each([
 				{leaving && <StartNext />}
 			</KheopskitProvider>
 		);
-		const { rerender } = render(view(false));
-		act(() => {
-			if (active) pairing$.next({ status: "connecting", cancel: previous });
-			rerender(view(true));
-		});
+		const container = document.body.appendChild(document.createElement("div"));
+		const root = createRoot(container);
+		const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+		const actEnvironment = env.IS_REACT_ACT_ENVIRONMENT;
+		try {
+			act(() => root.render(view(false)));
+			if (active)
+				act(() => pairing$.next({ status: "connecting", cancel: previous }));
+			if (concurrent) {
+				// act flushes passive cleanup before the new screen's microtasks.
+				env.IS_REACT_ACT_ENVIRONMENT = false;
+				startTransition(() => root.render(view(true)));
+				await vi.waitFor(() => expect(pairing$.observed).toBe(false));
+			} else {
+				act(() => root.render(view(true)));
+			}
+			await Promise.resolve();
+			expect(next).not.toHaveBeenCalled();
+			expect(previous).toHaveBeenCalledTimes(active && !hidden ? 1 : 0);
+		} finally {
+			env.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+			act(() => root.unmount());
+			container.remove();
+		}
 		await Promise.resolve();
 		expect(next).not.toHaveBeenCalled();
-		expect(previous).toHaveBeenCalledTimes(active ? 1 : 0);
 	},
 );
 
@@ -200,10 +234,6 @@ it.each([
 	["unmount", "approved"],
 	["unmount", "error"],
 	["reveal then unmount", "new"],
-	["hide", "new"],
-	["hide", "replacement"],
-	["hide", "approved"],
-	["hide", "error"],
 ] as const)(
 	"uses the latest pairing on %s when the request changes during Suspense (%s)",
 	async (exit, outcome) => {
@@ -214,14 +244,12 @@ it.each([
 		const Suspend = () => {
 			throw blocked;
 		};
-		const view = (loading: boolean, hidden = false) => (
+		const view = (loading: boolean) => (
 			<KheopskitProvider config={config}>
-				<Activity mode={hidden ? "hidden" : "visible"}>
-					<Suspense fallback="Loading">
-						{loading && <Suspend />}
-						<WalletConnectDialog cancelOnUnmount />
-					</Suspense>
-				</Activity>
+				<Suspense fallback="Loading">
+					{loading && <Suspend />}
+					<WalletConnectDialog cancelOnUnmount />
+				</Suspense>
 			</KheopskitProvider>
 		);
 		const { rerender, unmount } = render(view(false));
@@ -245,9 +273,6 @@ it.each([
 			rerender(view(false));
 			await screen.findByTitle("WalletConnect pairing code");
 			unmount();
-		} else if (exit === "hide") {
-			await Promise.resolve();
-			rerender(view(true, true));
 		} else {
 			unmount();
 		}
@@ -259,22 +284,30 @@ it.each([
 	},
 );
 
-it("cancels an active pairing when React hides the dialog with Activity", async () => {
-	const { pairing$, config } = setup();
-	const cancel = vi.fn();
-	const view = (mode: "visible" | "hidden") => (
-		<KheopskitProvider config={config}>
-			<Activity mode={mode}>
-				<WalletConnectDialog cancelOnUnmount />
-			</Activity>
-		</KheopskitProvider>
-	);
-	const { rerender } = render(view("visible"));
-	act(() => pairing$.next({ status: "connecting", cancel }));
-	rerender(view("hidden"));
-	await Promise.resolve();
-	expect(cancel).toHaveBeenCalledOnce();
-});
+it.each(["unmount", "approve", "reveal"])(
+	"leaves pairing active while Activity hides the dialog, then %s",
+	async (action) => {
+		const { pairing$, config } = setup();
+		const cancel = vi.fn();
+		const view = (mode: "visible" | "hidden") => (
+			<KheopskitProvider config={config}>
+				<Activity mode={mode}>
+					<WalletConnectDialog cancelOnUnmount />
+				</Activity>
+			</KheopskitProvider>
+		);
+		const { rerender, unmount } = render(view("visible"));
+		act(() => pairing$.next({ status: "connecting", cancel }));
+		rerender(view("hidden"));
+		await Promise.resolve();
+		expect(cancel).not.toHaveBeenCalled();
+		if (action === "approve") act(() => pairing$.next(null));
+		if (action === "reveal") rerender(view("visible"));
+		unmount();
+		await Promise.resolve();
+		expect(cancel).toHaveBeenCalledTimes(action === "reveal" ? 1 : 0);
+	},
+);
 
 // Universal Provider is a peer of core, so resolve the mock from there.
 const init = vi.fn();
