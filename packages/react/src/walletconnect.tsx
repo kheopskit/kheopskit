@@ -139,20 +139,41 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 
 export const WalletConnectDialog = ({
 	className = "",
+	cancelOnUnmount = false,
 }: {
 	className?: string;
+	cancelOnUnmount?: boolean;
 }) => {
 	const source = useWallets().config.walletConnect?.pairing$;
 	const [pairing, setPairing] = useState<WalletConnectPairing | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
+	const attempt = useRef<WalletConnectPairing | null>(null);
+	const generation = useRef(0);
 	useEffect(() => {
+		attempt.current = null;
 		if (!source) {
 			setPairing(null);
 			return;
 		}
-		const sub = source.subscribe(setPairing);
+		const sub = source.subscribe((value) => {
+			// A new screen can start pairing after ref detachment but before cleanup.
+			if (dialog.current) attempt.current = value;
+			setPairing(value);
+		});
 		return () => sub.unsubscribe();
 	}, [source]);
+	useEffect(() => {
+		const current = ++generation.current;
+		if (!cancelOnUnmount) return;
+		return () => {
+			const pending = attempt.current;
+			if (!pending || pending.status === "error") return;
+			// Strict Mode replay and prop changes renew the effect in the same commit.
+			queueMicrotask(() => {
+				if (generation.current === current) pending.cancel();
+			});
+		};
+	}, [cancelOnUnmount]);
 	useEffect(() => {
 		const element = dialog.current;
 		if (!element) return;
