@@ -155,9 +155,11 @@ export const WalletConnectDialog = ({
 			setPairing(null);
 			return;
 		}
+		const element = dialog.current;
 		const sub = source.subscribe((value) => {
-			// A new screen can start pairing after ref detachment but before cleanup.
-			if (dialog.current) attempt.current = value;
+			// Suspense detaches the ref but leaves the dialog in the document.
+			// After removal, a new screen can start pairing before cleanup runs.
+			if (dialog.current || element?.isConnected) attempt.current = value;
 			setPairing(value);
 		});
 		return () => sub.unsubscribe();

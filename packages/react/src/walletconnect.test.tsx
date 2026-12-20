@@ -1,12 +1,19 @@
-import type {
-	WalletConnectPairing,
-	WalletConnectPlugin,
+import { EventEmitter } from "node:events";
+import { createRequire } from "node:module";
+import {
+	createKheopskitStore,
+	type WalletConnectPairing,
+	type WalletConnectPlugin,
+	type WalletConnectWallet,
 } from "@kheopskit/core";
 import { polkadot } from "@kheopskit/core/polkadot";
+import { createMemoryStorage } from "@kheopskit/core/testing";
+import { walletConnect } from "@kheopskit/core/walletconnect";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { StrictMode, useLayoutEffect } from "react";
+import { Activity, StrictMode, Suspense, useLayoutEffect } from "react";
 import { BehaviorSubject, of } from "rxjs";
 import { beforeAll, expect, it, vi } from "vitest";
+import { createKheopskit } from "./createKheopskit";
 import { KheopskitProvider } from "./KheopskitProvider";
 import { WalletConnectDialog } from "./walletconnect";
 
@@ -177,3 +184,147 @@ it("does not cancel a new attempt started as the dialog is removed", async () =>
 	expect(previous).toHaveBeenCalledOnce();
 	expect(next).not.toHaveBeenCalled();
 });
+
+it("cancels a pairing started during a Suspense fallback when the dialog later unmounts", async () => {
+	const { pairing$, config } = setup();
+	const cancel = vi.fn();
+	const blocked = new Promise<never>(() => {});
+	const Suspend = () => {
+		throw blocked;
+	};
+	const view = (loading: boolean) => (
+		<KheopskitProvider config={config}>
+			<Suspense fallback="Loading">
+				{loading && <Suspend />}
+				<WalletConnectDialog cancelOnUnmount />
+			</Suspense>
+		</KheopskitProvider>
+	);
+	const { rerender, unmount } = render(view(false));
+	rerender(view(true));
+	expect(screen.getByText("Loading")).toBeVisible();
+	act(() => pairing$.next({ status: "pending", uri: "wc:test@2", cancel }));
+	rerender(view(false));
+	await screen.findByTitle("WalletConnect pairing code");
+	expect(cancel).not.toHaveBeenCalled();
+	unmount();
+	await Promise.resolve();
+	expect(cancel).toHaveBeenCalledOnce();
+});
+
+it("cancels an active pairing when React hides the dialog with Activity", async () => {
+	const { pairing$, config } = setup();
+	const cancel = vi.fn();
+	const view = (mode: "visible" | "hidden") => (
+		<KheopskitProvider config={config}>
+			<Activity mode={mode}>
+				<WalletConnectDialog cancelOnUnmount />
+			</Activity>
+		</KheopskitProvider>
+	);
+	const { rerender } = render(view("visible"));
+	act(() => pairing$.next({ status: "connecting", cancel }));
+	rerender(view("hidden"));
+	await Promise.resolve();
+	expect(cancel).toHaveBeenCalledOnce();
+});
+
+// Universal Provider is a peer of core, so resolve the mock from there.
+const init = vi.fn();
+const core = createRequire(import.meta.resolve("@kheopskit/core"));
+vi.doMock(core.resolve("@walletconnect/universal-provider"), () => ({
+	UniversalProvider: { init },
+}));
+
+it.each([
+	[false, "after", "connected"],
+	[true, "after", "disconnected"],
+	[true, "before", "connected"],
+] as const)(
+	"with cancelOnUnmount=%s, approval %s unmount leaves the wallet %s for external subscribers",
+	async (cancelOnUnmount, approval, expected) => {
+		const session = {
+			topic: "approved",
+			namespaces: {
+				polkadot: {
+					accounts: [
+						"polkadot:dot:5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY",
+					],
+				},
+			},
+			peer: { metadata: { name: "Test wallet", icons: [] } },
+		};
+		let approve = () => {};
+		const provider = Object.assign(new EventEmitter(), {
+			session: undefined as typeof session | undefined,
+			client: {
+				proposal: { getAll: () => [] },
+				core: {
+					relayer: Object.assign(new EventEmitter(), { connected: true }),
+					pairing: { disconnect: async () => {} },
+				},
+			},
+			connect: () =>
+				new Promise<typeof session>((resolve) => {
+					approve = () => {
+						provider.session = session;
+						resolve(session);
+					};
+				}),
+			disconnect: vi.fn(async () => {
+				provider.session = undefined;
+			}),
+		});
+		init.mockResolvedValueOnce(provider);
+		const store = createKheopskitStore({ storage: createMemoryStorage() });
+		const { KheopskitProvider, kheopskit$ } = createKheopskit(
+			{
+				platforms: [polkadot()],
+				walletConnect: walletConnect({
+					projectId: "test",
+					metadata: { name: "Demo", url: "", icons: [], description: "" },
+					networks: [{ caipNetworkId: "polkadot:dot" }],
+				}),
+			},
+			{ store },
+		);
+		let wallet: WalletConnectWallet | undefined;
+		const exposedAccounts: number[] = [];
+		const sub = kheopskit$.subscribe((state) => {
+			wallet = state.wallets.find((w) => w.type === "walletconnect");
+			exposedAccounts.push(state.accounts.length);
+		});
+		try {
+			await vi.waitFor(() => expect(wallet).toBeDefined());
+			const { unmount } = render(
+				<KheopskitProvider>
+					<WalletConnectDialog cancelOnUnmount={cancelOnUnmount} />
+				</KheopskitProvider>,
+			);
+			await act(async () => {
+				await wallet?.connect();
+				provider.emit("display_uri", "wc:test@2");
+			});
+			await screen.findByTitle("WalletConnect pairing code");
+			if (approval === "before") {
+				await act(async () => approve());
+				expect(wallet?.status).toBe("connected");
+			}
+			unmount();
+			if (approval === "after") approve();
+			if (expected === "disconnected") {
+				await vi.waitFor(() =>
+					expect(provider.disconnect).toHaveBeenCalledOnce(),
+				);
+				expect(exposedAccounts.every((count) => count === 0)).toBe(true);
+			} else {
+				await vi.waitFor(() => expect(exposedAccounts.at(-1)).toBe(1));
+				expect(provider.disconnect).not.toHaveBeenCalled();
+			}
+			expect(wallet?.status).toBe(expected);
+		} finally {
+			sub.unsubscribe();
+			store.destroy();
+		}
+	},
+);
