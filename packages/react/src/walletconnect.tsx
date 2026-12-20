@@ -3,14 +3,11 @@ import {
 	lazy,
 	Suspense,
 	useEffect,
-	useLayoutEffect,
+	useInsertionEffect,
 	useRef,
 	useState,
 } from "react";
 import { useWallets } from "./useWallets";
-
-const useIsomorphicLayoutEffect =
-	typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const QR = lazy(async () => ({
 	default: (await import("qrcode.react")).QRCodeSVG,
@@ -158,32 +155,42 @@ export const WalletConnectDialog = ({
 	const [pairing, setPairing] = useState<WalletConnectPairing | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const attempt = useRef<WalletConnectPairing | null>(null);
-	const departing = useRef<WalletConnectPairing | null>(null);
+	const latest = useRef<WalletConnectPairing | null>(null);
 	const generation = useRef(0);
 	useEffect(() => {
-		attempt.current = null;
+		latest.current = attempt.current = null;
 		if (!source) {
 			setPairing(null);
 			return;
 		}
 		const sub = source.subscribe((value) => {
-			attempt.current = value;
+			latest.current = value;
 			setPairing(value);
+			if (dialog.current) {
+				attempt.current = value;
+				return;
+			}
+			// Both Suspense and Activity detach the ref. Only Suspense keeps the
+			// subscription, so don't adopt a new screen's pairing during a handoff.
+			queueMicrotask(() => {
+				if (!sub.closed) attempt.current = latest.current;
+			});
 		});
 		return () => sub.unsubscribe();
 	}, [source]);
-	useIsomorphicLayoutEffect(() => {
-		return () => {
-			// Snapshot before the next screen's layout effects can start a pairing.
-			departing.current = attempt.current;
-		};
-	}, []);
+	useInsertionEffect(
+		() => () => {
+			// Removal can happen before a suspended dialog's deferred update.
+			// Snapshot before the next screen's layout effects start.
+			attempt.current = latest.current;
+		},
+		[],
+	);
 	useEffect(() => {
 		const current = ++generation.current;
 		if (!cancelOnUnmount) return;
 		return () => {
-			// Suspense alone runs layout cleanup but keeps this effect active.
-			const pending = departing.current;
+			const pending = attempt.current;
 			if (!pending || pending.status === "error") return;
 			// Strict Mode replay and prop changes renew the effect in the same commit.
 			queueMicrotask(() => {

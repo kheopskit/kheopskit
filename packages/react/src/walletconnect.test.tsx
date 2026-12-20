@@ -194,32 +194,70 @@ it.each([
 	},
 );
 
-it("cancels a pairing started during a Suspense fallback when the dialog later unmounts", async () => {
-	const { pairing$, config } = setup();
-	const cancel = vi.fn();
-	const blocked = new Promise<never>(() => {});
-	const Suspend = () => {
-		throw blocked;
-	};
-	const view = (loading: boolean) => (
-		<KheopskitProvider config={config}>
-			<Suspense fallback="Loading">
-				{loading && <Suspend />}
-				<WalletConnectDialog cancelOnUnmount />
-			</Suspense>
-		</KheopskitProvider>
-	);
-	const { rerender, unmount } = render(view(false));
-	rerender(view(true));
-	expect(screen.getByText("Loading")).toBeVisible();
-	act(() => pairing$.next({ status: "pending", uri: "wc:test@2", cancel }));
-	rerender(view(false));
-	await screen.findByTitle("WalletConnect pairing code");
-	expect(cancel).not.toHaveBeenCalled();
-	unmount();
-	await Promise.resolve();
-	expect(cancel).toHaveBeenCalledOnce();
-});
+it.each([
+	["unmount", "new"],
+	["unmount", "replacement"],
+	["unmount", "approved"],
+	["unmount", "error"],
+	["reveal then unmount", "new"],
+	["hide", "new"],
+	["hide", "replacement"],
+	["hide", "approved"],
+	["hide", "error"],
+] as const)(
+	"uses the latest pairing on %s when the request changes during Suspense (%s)",
+	async (exit, outcome) => {
+		const { pairing$, config } = setup();
+		const previous = vi.fn();
+		const cancel = vi.fn();
+		const blocked = new Promise<never>(() => {});
+		const Suspend = () => {
+			throw blocked;
+		};
+		const view = (loading: boolean, hidden = false) => (
+			<KheopskitProvider config={config}>
+				<Activity mode={hidden ? "hidden" : "visible"}>
+					<Suspense fallback="Loading">
+						{loading && <Suspend />}
+						<WalletConnectDialog cancelOnUnmount />
+					</Suspense>
+				</Activity>
+			</KheopskitProvider>
+		);
+		const { rerender, unmount } = render(view(false));
+		if (outcome !== "new")
+			act(() => pairing$.next({ status: "connecting", cancel: previous }));
+		rerender(view(true));
+		expect(screen.getByText("Loading")).toBeVisible();
+		act(() => {
+			if (outcome === "approved") pairing$.next(null);
+			else if (outcome === "error")
+				pairing$.next({
+					status: "error",
+					reason: "expired",
+					retry: vi.fn(),
+					cancel,
+				});
+			else pairing$.next({ status: "pending", uri: "wc:test@2", cancel });
+		});
+		expect(cancel).not.toHaveBeenCalled();
+		if (exit === "reveal then unmount") {
+			rerender(view(false));
+			await screen.findByTitle("WalletConnect pairing code");
+			unmount();
+		} else if (exit === "hide") {
+			await Promise.resolve();
+			rerender(view(true, true));
+		} else {
+			unmount();
+		}
+		await Promise.resolve();
+		expect(previous).not.toHaveBeenCalled();
+		expect(cancel).toHaveBeenCalledTimes(
+			outcome === "new" || outcome === "replacement" ? 1 : 0,
+		);
+	},
+);
 
 it("cancels an active pairing when React hides the dialog with Activity", async () => {
 	const { pairing$, config } = setup();
