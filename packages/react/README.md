@@ -69,6 +69,23 @@ export function App() {
 }
 ```
 
+**Close**, Escape, and clicks on the backdrop cancel the current pairing.
+By default, unmounting `WalletConnectDialog` leaves the attempt active so you
+can move or remount the dialog. The wallet can still approve it.
+
+Use `<WalletConnectDialog cancelOnUnmount />` if leaving the screen should
+abandon the attempt. Unmounting the dialog cancels pairing while the code is
+being prepared or awaiting approval. A late approval won't connect the app.
+Established sessions stay connected, and you can retry an error after remounting.
+
+Hiding the dialog with `<Activity>` or a Suspense fallback keeps pairing active.
+Removing a hidden Activity also leaves the attempt active. On React 18, the
+same applies if you remove the dialog while a Suspense fallback is showing.
+Mount the dialog outside these boundaries if leaving should always cancel.
+
+Mount the dialog outside any wallet picker that closes when pairing starts.
+Closing the picker then leaves the dialog and pairing active.
+
 ## Usage
 
 Recommended: bind your platform tuple once with `createKheopskit` and get a

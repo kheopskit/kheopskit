@@ -1,5 +1,12 @@
 import type { WalletConnectPairing } from "@kheopskit/core";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+	lazy,
+	Suspense,
+	useEffect,
+	useInsertionEffect,
+	useRef,
+	useState,
+} from "react";
 import { useWallets } from "./useWallets";
 
 const QR = lazy(async () => ({
@@ -139,20 +146,44 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 
 export const WalletConnectDialog = ({
 	className = "",
+	cancelOnUnmount = false,
 }: {
 	className?: string;
+	cancelOnUnmount?: boolean;
 }) => {
 	const source = useWallets().config.walletConnect?.pairing$;
 	const [pairing, setPairing] = useState<WalletConnectPairing | null>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
+	const latest = useRef<WalletConnectPairing | null>(null);
+	const generation = useRef(0);
 	useEffect(() => {
 		if (!source) {
 			setPairing(null);
 			return;
 		}
-		const sub = source.subscribe(setPairing);
-		return () => sub.unsubscribe();
+		const sub = source.subscribe((value) => {
+			latest.current = value;
+			setPairing(value);
+		});
+		return () => {
+			sub.unsubscribe();
+			latest.current = null;
+		};
 	}, [source]);
+	// Capture the outgoing attempt before the next screen's layout effects.
+	// Hiding an Activity disconnects passive effects without removing the dialog.
+	useInsertionEffect(() => {
+		const current = ++generation.current;
+		if (!cancelOnUnmount) return;
+		return () => {
+			const pending = latest.current;
+			if (!pending || pending.status === "error") return;
+			// Defer subscriber updates past the commit and skip prop changes.
+			queueMicrotask(() => {
+				if (generation.current === current) pending.cancel();
+			});
+		};
+	}, [cancelOnUnmount]);
 	useEffect(() => {
 		const element = dialog.current;
 		if (!element) return;
