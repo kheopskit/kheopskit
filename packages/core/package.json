@@ -1,6 +1,6 @@
 {
 	"name": "@kheopskit/core",
-	"version": "7.0.2",
+	"version": "7.1.0",
 	"description": "Framework-agnostic wallet and account discovery for Polkadot, Ethereum and Solana dapps. Upgrading from v6? Read MIGRATING_TO_V7.md, shipped in this package.",
 	"private": false,
 	"sideEffects": false,

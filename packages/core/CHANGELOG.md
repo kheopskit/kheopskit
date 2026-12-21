@@ -1,5 +1,23 @@
 # @kheopskit/core
 
+## 7.1.0
+
+### Minor Changes
+
+- [#270](https://github.com/kheopskit/kheopskit/pull/270) [`08bad11`](https://github.com/kheopskit/kheopskit/commit/08bad1114547c5f24a2e397d43cef4ae9427e434) Thanks [@0xKheops](https://github.com/0xKheops)! - Use `<WalletConnectDialog cancelOnUnmount />` to cancel an unfinished pairing when the dialog unmounts. By default, pairing continues.
+
+### Patch Changes
+
+- [#268](https://github.com/kheopskit/kheopskit/pull/268) [`23e562d`](https://github.com/kheopskit/kheopskit/commit/23e562da51e80f8c3d285d5e67f6c5275ea3fa64) Thanks [@0xKheops](https://github.com/0xKheops)! - The v7 migration guide explains how to detect WalletConnect approval and cancellation after a custom pairing screen closes.
+
+- [#261](https://github.com/kheopskit/kheopskit/pull/261) [`1e9ed7f`](https://github.com/kheopskit/kheopskit/commit/1e9ed7f276bf5477d2e2d5ba6c942ba5a8931869) Thanks [@0xKheops](https://github.com/0xKheops)! - `@kheopskit/core` no longer depends on `lodash-es`.
+
+- [#271](https://github.com/kheopskit/kheopskit/pull/271) [`5e89a4d`](https://github.com/kheopskit/kheopskit/commit/5e89a4df393893379c09bccb28b240658f97def9) Thanks [@0xKheops](https://github.com/0xKheops)! - Keep WalletConnect pairing active when dragging or selecting text across the dialog edge. A backdrop click now dismisses the dialog only when it starts and ends on the backdrop.
+
+- [#266](https://github.com/kheopskit/kheopskit/pull/266) [`a5b7dfe`](https://github.com/kheopskit/kheopskit/commit/a5b7dfe46ea9de8ed763af6a00b9890e47d51563) Thanks [@0xKheops](https://github.com/0xKheops)! - The v7 migration guide explains how to recover when WalletConnect can’t switch to a newly approved network or use a newly added platform.
+
+- [#267](https://github.com/kheopskit/kheopskit/pull/267) [`be79bcd`](https://github.com/kheopskit/kheopskit/commit/be79bcde0afaf4f8c39497b7e18a71db5c61e0d5) Thanks [@0xKheops](https://github.com/0xKheops)! - Keep Ethereum signing requests on the approved WalletConnect session after permissions change. Keep the account subscription open while signing. After switching networks or sessions, use the refreshed account client. Stale clients reject signing requests with error 4100.
+
 ## 7.0.2
 
 ### Patch Changes
