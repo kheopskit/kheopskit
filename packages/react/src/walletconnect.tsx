@@ -93,9 +93,12 @@ ${root} ${part("button.close", "button")} {
 	display:grid; place-items:center; width:2.5rem; height:2.5rem;
 	padding:0; border:0; border-radius:50%;
 }
-${root} a, ${root} ${part(".touch", "span")}, ${root} ${part("button.touch", "button")} { display:none }
+/* An action layout class such as flex must not reveal touch-only controls. */
+@media not all and (pointer:coarse) {
+	.kheopskit-wc a, .kheopskit-wc .touch, .kheopskit-wc button.touch { display:none }
+}
 @media (pointer:coarse) {
-	${root} ${part(".scan", "span")} { display:none }
+	.kheopskit-wc .scan { display:none }
 	${root} ${part(".touch", "span")} { display:inline }
 	${root} ${part("button.touch", "button")} { display:block }
 	${root} a { display:block; background:var(--kk-wc-accent,#165bcc); color:var(--kk-wc-accent-foreground,white) }

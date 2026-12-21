@@ -138,7 +138,10 @@ You can also import the `WalletConnectDialogClassNames` type from
   placeholder also gets `loading` (its `::after` draws the spinner). The
   error message gets `error` instead.
 - `action` applies to `copyButton`, `openWalletButton` and `retryButton`.
-  Use `className` with `::backdrop` to style the native backdrop.
+  A layout class such as `flex` keeps touch-only actions hidden on desktop.
+
+For the native backdrop, use `dialog.pairing::backdrop` with
+`className="pairing"`. This works with or without `classNames`.
 
 The dialog has `data-state="loading"` while connecting, `pending` once the
 pairing link is available (the QR renderer may still be loading), and `error`
@@ -147,6 +150,9 @@ on failure. The attribute is absent when idle.
 Passing `classNames` lowers the specificity of the dialog's appearance rules
 so a single class can override them. Omitting it preserves the original
 specificity, including when using only `className` and CSS variables.
+When using `classNames`, check for global styles on common classes like
+`.code` and `.close`. If a CSS reset overrides the hover background, set
+your own hover styles on the actions and close button.
 
 Use unlayered CSS for overrides. The built-in CSS is unlayered, so utilities in
 a CSS layer such as Tailwind's `utilities` layer can still lose to the defaults.

@@ -102,6 +102,7 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	const cancel = vi.fn();
 	const { container } = render(
 		<KheopskitProvider config={config}>
+			<style>{".pill { display: flex }"}</style>
 			<WalletConnectDialog
 				className="brand"
 				classNames={{
@@ -141,6 +142,8 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	expect(screen.getByText(/Scan this code/).parentElement).toHaveClass("help");
 	expect(screen.getByText("Copy link")).toHaveClass("pill", "copy");
 	expect(screen.getByText("Open wallet")).toHaveClass("pill", "open-wallet");
+	expect(screen.getByText("Copy link")).toHaveStyle({ display: "flex" });
+	expect(screen.getByText("Open wallet")).not.toBeVisible();
 
 	act(() =>
 		pairing$.next({
@@ -155,6 +158,8 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	expect(screen.getByRole("alert")).not.toHaveClass("frame");
 	expect(screen.getByText("New code")).toHaveClass("pill", "retry");
 	expect(screen.getByText("Copy link")).toHaveClass("touch", "pill", "copy");
+	expect(screen.getByText("New code")).toHaveStyle({ display: "flex" });
+	expect(screen.getByText("Copy link")).not.toBeVisible();
 	act(() => pairing$.next(null));
 	expect(dialog).not.toHaveAttribute("data-state");
 });
