@@ -1,5 +1,11 @@
 # @kheopskit/react
 
+## 7.2.0
+
+### Minor Changes
+
+- [#272](https://github.com/kheopskit/kheopskit/pull/272) [`1d029ad`](https://github.com/kheopskit/kheopskit/commit/1d029ad7b6f0c3ee71cf68f300a2b03b591d001f) Thanks [@0xKheops](https://github.com/0xKheops)! - Style individual parts of `WalletConnectDialog` with `classNames`, target pairing states with `data-state`, and set the Open wallet text color with `--kk-wc-accent-foreground`.
+
 ## 7.1.0
 
 ### Minor Changes
