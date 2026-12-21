@@ -21,66 +21,99 @@ const messages = {
 		"Couldn’t reach WalletConnect. Check your connection and try again.",
 };
 
+export type WalletConnectDialogClassNames = {
+	content?: string;
+	title?: string;
+	closeButton?: string;
+	closeIcon?: string;
+	instructions?: string;
+	qrCode?: string;
+	loading?: string;
+	error?: string;
+	action?: string;
+	copyButton?: string;
+	openWalletButton?: string;
+	retryButton?: string;
+};
+
+const classes = (...names: (string | undefined | false)[]) =>
+	names.filter(Boolean).join(" ") || undefined;
+
+// Let app classes override appearance even when the dialog mounts after app CSS.
 const styles = `
-.kheopskit-wc {
+dialog:where(.kheopskit-wc) {
 	color-scheme:light dark; color:var(--kk-wc-text, CanvasText);
 	background:var(--kk-wc-background,Canvas); border:1px solid color-mix(in srgb,currentColor 15%,transparent);
 	width:min(92vw,22rem); max-height:92dvh; overflow:auto; box-sizing:border-box;
 	margin:auto; padding:0; border-radius:1rem; text-align:center; pointer-events:auto;
 	font:normal .9rem/1.45 system-ui,sans-serif;
 }
-.kheopskit-wc::backdrop { background:rgb(0 0 0 / 65%) }
-.kheopskit-wc section {
+dialog:where(.kheopskit-wc)::backdrop { background:rgb(0 0 0 / 65%) }
+:where(.kheopskit-wc) section {
 	--space:1.5rem; position:relative; display:flex; flex-direction:column; gap:1rem;
 	padding:var(--space); box-sizing:border-box;
 }
-.kheopskit-wc h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
-.kheopskit-wc p { margin:0 }
-.kheopskit-wc .code {
+:where(.kheopskit-wc) h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
+:where(.kheopskit-wc) p { margin:0 }
+:where(.kheopskit-wc) div:where(.code) {
 	display:grid; place-items:center; width:min(100%,16rem); aspect-ratio:1; margin-inline:auto;
 	background:white; border-radius:.75rem; overflow:hidden;
 }
-.kheopskit-wc .code svg { display:block; width:100%; height:100% }
-.kheopskit-wc .loading::after {
+:where(.kheopskit-wc) div:where(.code) svg { display:block; width:100%; height:100% }
+:where(.kheopskit-wc) div:where(.loading)::after {
 	content:""; width:1.75rem; aspect-ratio:1; border-radius:50%;
 	border:3px solid #e2e8f0; border-top-color:var(--kk-wc-accent,#165bcc);
 }
 @media (prefers-reduced-motion:no-preference) {
-	.kheopskit-wc .loading::after { animation:kk-wc-spin .8s linear infinite }
+	:where(.kheopskit-wc) div:where(.loading)::after { animation:kk-wc-spin .8s linear infinite }
 }
 @keyframes kk-wc-spin { to { transform:rotate(1turn) } }
-.kheopskit-wc .code[role=alert] { background:transparent }
-.kheopskit-wc .reserved { visibility:hidden }
-.kheopskit-wc :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
+:where(.kheopskit-wc) div:where(.code[role=alert]) { background:transparent }
+:where(.kheopskit-wc) p:where(.reserved) { visibility:hidden }
+:where(.kheopskit-wc) :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
 @media (max-height:680px) {
-	.kheopskit-wc section { --space:1rem; gap:.625rem }
+	:where(.kheopskit-wc) section { --space:1rem; gap:.625rem }
 }
-.kheopskit-wc :is(button,a) {
+:where(.kheopskit-wc) :is(button,a) {
 	display:block; box-sizing:border-box; border-radius:.5rem; cursor:pointer; padding:.625rem;
 	background:none; color:inherit; font:inherit; font-weight:500; text-decoration:none;
 	border:1px solid color-mix(in srgb,currentColor 22%,transparent)
 }
-.kheopskit-wc :is(button,a):hover { background:color-mix(in srgb,currentColor 10%,transparent) }
-.kheopskit-wc :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
-.kheopskit-wc button.close {
+:where(.kheopskit-wc) :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
+:where(.kheopskit-wc) button:where(.close) {
 	position:absolute; top:calc(var(--space) - .375rem); right:.625rem;
 	display:grid; place-items:center; width:2.5rem; height:2.5rem;
 	padding:0; border:0; border-radius:50%;
 }
-.kheopskit-wc a, .kheopskit-wc .touch, .kheopskit-wc button.touch { display:none }
+:where(.kheopskit-wc) :is(a, span:where(.touch), button:where(.touch)) { display:none }
 @media (pointer:coarse) {
-	.kheopskit-wc .scan { display:none }
-	.kheopskit-wc .touch { display:inline }
-	.kheopskit-wc button.touch { display:block }
-	.kheopskit-wc a { display:block; background:var(--kk-wc-accent,#165bcc); color:white }
+	:where(.kheopskit-wc) span:where(.scan) { display:none }
+	:where(.kheopskit-wc) span:where(.touch) { display:inline }
+	:where(.kheopskit-wc) button:where(.touch) { display:block }
+	:where(.kheopskit-wc) a { display:block; background:var(--kk-wc-accent,#165bcc); color:var(--kk-wc-accent-foreground,white) }
 }
+:where(.kheopskit-wc) :is(button,a):where(:hover) { background:color-mix(in srgb,currentColor 10%,transparent) }
 `;
 
-const LoadingCode = () => (
-	<div className="code loading" role="status" aria-label="Preparing code" />
+const LoadingCode = ({
+	classNames,
+}: {
+	classNames: WalletConnectDialogClassNames;
+}) => (
+	<div
+		className={classes("code loading", classNames.qrCode, classNames.loading)}
+		role="status"
+		aria-label="Preparing code"
+	/>
 );
 
-const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
+const PairingContent = ({
+	pairing,
+	classNames,
+}: {
+	pairing: WalletConnectPairing;
+	classNames: WalletConnectDialogClassNames;
+}) => {
 	const uri = pairing.status === "pending" ? pairing.uri : undefined;
 	const error = pairing.status === "error" ? pairing : undefined;
 	const [label, setLabel] = useState("Copy link");
@@ -95,7 +128,7 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 	};
 	return (
 		<>
-			<p className={error && "reserved"}>
+			<p className={classes(error && "reserved", classNames.instructions)}>
 				<span className="scan">Scan this code with your mobile wallet.</span>
 				<span className="touch">
 					Open your wallet or paste the link into its WalletConnect scanner.
@@ -103,18 +136,22 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 			</p>
 			{error ? (
 				<>
-					<div className="code" role="alert">
+					<div className={classes("code", classNames.error)} role="alert">
 						{messages[error.reason]}
 					</div>
-					<button type="button" onClick={error.retry}>
+					<button
+						type="button"
+						className={classes(classNames.action, classNames.retryButton)}
+						onClick={error.retry}
+					>
 						{error.reason === "expired" ? "New code" : "Try again"}
 					</button>
 				</>
 			) : (
 				<>
 					{uri ? (
-						<Suspense fallback={<LoadingCode />}>
-							<div className="code">
+						<Suspense fallback={<LoadingCode classNames={classNames} />}>
+							<div className={classes("code", classNames.qrCode)}>
 								<QR
 									value={uri}
 									size={256}
@@ -124,16 +161,24 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 							</div>
 						</Suspense>
 					) : (
-						<LoadingCode />
+						<LoadingCode classNames={classNames} />
 					)}
-					<a href={uri} aria-disabled={!uri}>
+					<a
+						className={classes(classNames.action, classNames.openWalletButton)}
+						href={uri}
+						aria-disabled={!uri}
+					>
 						Open wallet
 					</a>
 				</>
 			)}
 			<button
 				type="button"
-				className={error && "touch"}
+				className={classes(
+					error && "touch",
+					classNames.action,
+					classNames.copyButton,
+				)}
 				disabled={!uri}
 				onClick={copy}
 				aria-live="polite"
@@ -145,10 +190,12 @@ const PairingContent = ({ pairing }: { pairing: WalletConnectPairing }) => {
 };
 
 export const WalletConnectDialog = ({
-	className = "",
+	className,
+	classNames = {},
 	cancelOnUnmount = false,
 }: {
 	className?: string;
+	classNames?: WalletConnectDialogClassNames;
 	cancelOnUnmount?: boolean;
 }) => {
 	const source = useWallets().config.walletConnect?.pairing$;
@@ -233,20 +280,26 @@ export const WalletConnectDialog = ({
 		<dialog
 			ref={dialog}
 			aria-label="WalletConnect"
-			className={`kheopskit-wc ${className}`}
+			className={classes("kheopskit-wc", className)}
+			data-state={
+				pairing?.status === "connecting" ? "loading" : pairing?.status
+			}
 			onCancel={() => pairing?.cancel()}
 		>
 			{pairing && (
-				<section>
+				<section className={classNames.content}>
 					<style>{styles}</style>
-					<h2 tabIndex={-1}>WalletConnect</h2>
+					<h2 className={classNames.title} tabIndex={-1}>
+						WalletConnect
+					</h2>
 					<button
-						className="close"
+						className={classes("close", classNames.closeButton)}
 						type="button"
 						aria-label="Close"
 						onClick={pairing.cancel}
 					>
 						<svg
+							className={classNames.closeIcon}
 							aria-hidden="true"
 							width="20"
 							height="20"
@@ -262,6 +315,7 @@ export const WalletConnectDialog = ({
 					<PairingContent
 						key={pairing.status === "pending" ? pairing.uri : pairing.status}
 						pairing={pairing}
+						classNames={classNames}
 					/>
 				</section>
 			)}
