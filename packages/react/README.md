@@ -86,6 +86,79 @@ Mount the dialog outside these boundaries if leaving should always cancel.
 Mount the dialog outside any wallet picker that closes when pairing starts.
 Closing the picker then leaves the dialog and pairing active.
 
+### Styling the WalletConnect dialog
+
+Use `className` on the native dialog. For a color change, set any of these
+CSS variables on the dialog or an ancestor.
+
+```css
+.pairing {
+  --kk-wc-background: #1b1b1b;
+  --kk-wc-text: #fafafa;
+  --kk-wc-accent: #d5ff5c;
+  --kk-wc-accent-foreground: #121212;
+}
+```
+
+The accent colors the spinner and the mobile **Open wallet** background.
+The accent foreground colors the text on that background.
+
+Use `classNames` to style individual parts. All entries are optional.
+You can also import the `WalletConnectDialogClassNames` type from
+`@kheopskit/react/walletconnect`.
+
+```tsx
+<WalletConnectDialog
+  className="pairing"
+  classNames={{
+    title: "pairing-title",
+    instructions: "pairing-help",
+    qrCode: "pairing-qr",
+    action: "pill",
+    copyButton: "primary",
+    retryButton: "primary",
+  }}
+/>
+```
+
+```css
+.pairing-title { text-align: left; }
+.pairing[data-state="loading"] .pairing-help { display: none; }
+.pairing-qr { width: min(100%, 256px); }
+.pill { border-radius: 999px; }
+.primary {
+  background: var(--kk-wc-accent);
+  color: var(--kk-wc-accent-foreground);
+}
+```
+
+- `content`, `title`, `closeButton`, `closeIcon` and `instructions` style the
+  dialog body, heading, close control, its SVG and the instruction paragraph.
+- `qrCode` styles the QR wrapper, including its loading placeholder. The
+  placeholder also gets `loading` (its `::after` draws the spinner). The
+  error message gets `error` instead.
+- `action` applies to `copyButton`, `openWalletButton` and `retryButton`.
+  A layout class such as `flex` keeps touch-only actions hidden on desktop.
+
+For the native backdrop, use `dialog.pairing::backdrop` with
+`className="pairing"`. This works with or without `classNames`.
+
+The dialog has `data-state="loading"` while connecting, `pending` once the
+pairing link is available (the QR renderer may still be loading), and `error`
+on failure. The attribute is absent when idle.
+
+Passing `classNames` lowers the specificity of the dialog's appearance rules
+so a single class can override them. Omitting it preserves the original
+specificity, including when using only `className` and CSS variables.
+When migrating, replace selectors like `.code` and `.close` with `qrCode`
+and `closeButton`. The old classes are absent when you pass `classNames`.
+If a CSS reset overrides the hover background, set your own hover styles
+on the actions and close button.
+
+Use unlayered CSS for overrides. The built-in CSS is unlayered, so utilities in
+a CSS layer such as Tailwind's `utilities` layer can still lose to the defaults.
+With Tailwind, you can use `@apply` in an unlayered class rule.
+
 ## Usage
 
 Recommended: bind your platform tuple once with `createKheopskit` and get a

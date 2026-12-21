@@ -97,6 +97,99 @@ it("renders a pending pairing and routes cancel and retry to the current request
 	expect(pairing$.observed).toBe(false);
 });
 
+it("applies shared and per-part classes through the pairing states", async () => {
+	const { pairing$, config } = setup();
+	const cancel = vi.fn();
+	const { container } = render(
+		<KheopskitProvider config={config}>
+			<style>{".pill { display: flex }"}</style>
+			<WalletConnectDialog
+				className="brand"
+				classNames={{
+					content: "panel",
+					title: "heading",
+					closeButton: "dismiss",
+					closeIcon: "icon",
+					instructions: "help",
+					qrCode: "frame",
+					loading: "spinner",
+					error: "message",
+					action: "pill",
+					copyButton: "copy",
+					openWalletButton: "open-wallet",
+					retryButton: "retry",
+				}}
+			/>
+		</KheopskitProvider>,
+	);
+	act(() => pairing$.next({ status: "connecting", cancel }));
+	const dialog = screen.getByRole("dialog");
+	expect(dialog).toHaveClass("kheopskit-wc", "brand");
+	expect(dialog).toHaveAttribute("data-state", "loading");
+	const heading = screen.getByRole("heading");
+	expect(heading.parentElement).toHaveClass("panel");
+	expect(heading).toHaveClass("heading");
+	const close = screen.getByRole("button", { name: "Close" });
+	expect(close).toHaveClass("dismiss");
+	expect(close).not.toHaveClass("pill");
+	expect(close.querySelector("svg")).toHaveClass("icon");
+	expect(screen.getByRole("status")).toHaveClass("frame", "spinner");
+
+	act(() => pairing$.next({ status: "pending", uri: "wc:test@2", cancel }));
+	expect(dialog).toHaveAttribute("data-state", "pending");
+	await screen.findByTitle("WalletConnect pairing code");
+	expect(container.querySelector(".frame")).not.toHaveClass("spinner");
+	expect(screen.getByText(/Scan this code/).parentElement).toHaveClass("help");
+	expect(screen.getByText("Copy link")).toHaveClass("pill", "copy");
+	expect(screen.getByText("Open wallet")).toHaveClass("pill", "open-wallet");
+	expect(screen.getByText("Copy link")).toHaveStyle({ display: "flex" });
+	expect(screen.getByText("Open wallet")).not.toBeVisible();
+
+	act(() =>
+		pairing$.next({
+			status: "error",
+			reason: "expired",
+			cancel,
+			retry: vi.fn(),
+		}),
+	);
+	expect(dialog).toHaveAttribute("data-state", "error");
+	expect(screen.getByRole("alert")).toHaveClass("message");
+	expect(screen.getByRole("alert")).not.toHaveClass("frame");
+	expect(screen.getByText("New code")).toHaveClass("pill", "retry");
+	expect(screen.getByText("Copy link")).toHaveClass("pill", "copy");
+	expect(screen.getByText("New code")).toHaveStyle({ display: "flex" });
+	expect(screen.getByText("Copy link")).not.toBeVisible();
+	act(() => pairing$.next(null));
+	expect(dialog).not.toHaveAttribute("data-state");
+});
+
+it("lets part classes override defaults without weakening uncustomized dialogs", () => {
+	const { pairing$, config } = setup();
+	const view = (custom: boolean) => (
+		<KheopskitProvider config={config}>
+			<style>
+				{
+					".preview { display: block } .code { display: flex } .close { position: static }"
+				}
+			</style>
+			<WalletConnectDialog
+				classNames={custom ? { qrCode: "preview" } : undefined}
+			/>
+		</KheopskitProvider>
+	);
+	const { rerender } = render(view(false));
+	act(() => pairing$.next({ status: "connecting", cancel: vi.fn() }));
+	const code = screen.getByRole("status");
+	const close = screen.getByRole("button", { name: "Close" });
+	expect(code).toHaveClass("code", "loading");
+	expect(close).toHaveClass("close");
+	expect(getComputedStyle(code).display).toBe("grid");
+	rerender(view(true));
+	expect(getComputedStyle(close).position).toBe("absolute");
+	expect(getComputedStyle(code).display).toBe("block");
+});
+
 it("keeps the pending pairing when a drag crosses the dialog boundary", async () => {
 	const { pairing$, config } = setup();
 	const cancel = vi.fn(() => pairing$.next(null));
