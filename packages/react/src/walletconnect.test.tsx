@@ -87,11 +87,61 @@ it("renders a pending pairing and routes cancel and retry to the current request
 	expect(screen.getByRole("heading", { name: "WalletConnect" })).toHaveFocus();
 	fireEvent.click(screen.getByText("New code"));
 	expect(retry).toHaveBeenCalledOnce();
-	fireEvent.click(dialog);
+	const backdrop = { clientX: 20, clientY: 20 };
+	fireEvent.pointerDown(dialog, backdrop);
+	fireEvent.pointerUp(dialog, backdrop);
+	fireEvent.click(dialog, backdrop);
 	expect(cancel).toHaveBeenCalledTimes(2);
 	expect(screen.queryByRole("dialog")).toBeNull();
 	unmount();
 	expect(pairing$.observed).toBe(false);
+});
+
+it("keeps the pending pairing when a drag crosses the dialog boundary", async () => {
+	const { pairing$, config } = setup();
+	const cancel = vi.fn(() => pairing$.next(null));
+	pairing$.next({ status: "pending", uri: "wc:test@2", cancel });
+	render(
+		<KheopskitProvider config={config}>
+			<WalletConnectDialog />
+		</KheopskitProvider>,
+	);
+	const dialog = screen.getByRole("dialog");
+	const copy = screen.getByRole("button", { name: "Copy link" });
+	const description = screen.getByText(
+		"Scan this code with your mobile wallet.",
+	);
+	const code = await screen.findByTitle("WalletConnect pairing code");
+	vi.spyOn(dialog, "getBoundingClientRect").mockReturnValue(
+		new DOMRect(100, 100, 300, 400),
+	);
+	const outside = { clientX: 20, clientY: 20 };
+	const inside = { clientX: 150, clientY: 150 };
+
+	// Chromium can send the click to the common ancestor of the two targets.
+	for (const start of [copy, description]) {
+		fireEvent.pointerDown(start, inside);
+		fireEvent.pointerUp(dialog, outside);
+		fireEvent.click(dialog, outside);
+	}
+	fireEvent.pointerDown(dialog, outside);
+	fireEvent.pointerUp(copy, inside);
+	fireEvent.click(dialog, inside);
+	// Touch capture can keep the dialog as the target and click at the press.
+	fireEvent.pointerDown(dialog, outside);
+	fireEvent.pointerUp(dialog, inside);
+	fireEvent.click(dialog, outside);
+	fireEvent.pointerDown(dialog, inside);
+	fireEvent.pointerUp(dialog, outside);
+	fireEvent.click(dialog, inside);
+	expect(cancel).not.toHaveBeenCalled();
+	expect(code).toBeInTheDocument();
+
+	fireEvent.pointerDown(dialog, outside);
+	fireEvent.pointerUp(dialog, outside);
+	fireEvent.click(dialog, outside);
+	expect(cancel).toHaveBeenCalledOnce();
+	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it.each([

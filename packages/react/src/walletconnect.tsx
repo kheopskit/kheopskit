@@ -192,11 +192,41 @@ export const WalletConnectDialog = ({
 			return;
 		}
 		if (!element.open) element.showModal();
-		const dismissBackdrop = (event: MouseEvent) => {
-			if (event.target === element) pairing.cancel();
+		// A drag can click the common ancestor, and touch clicks can report
+		// the press coordinates. Check both endpoints before accepting the click.
+		const onBackdrop = (event: PointerEvent) => {
+			if (event.target !== element) return false;
+			const { left, right, top, bottom } = element.getBoundingClientRect();
+			return (
+				event.clientX < left ||
+				event.clientX >= right ||
+				event.clientY < top ||
+				event.clientY >= bottom
+			);
 		};
+		let backdropPointer: number | undefined;
+		let backdropClick = false;
+		const onPointerDown = (event: PointerEvent) => {
+			backdropClick = false;
+			backdropPointer =
+				event.button === 0 && onBackdrop(event) ? event.pointerId : undefined;
+		};
+		const onPointerUp = (event: PointerEvent) => {
+			backdropClick = event.pointerId === backdropPointer && onBackdrop(event);
+			backdropPointer = undefined;
+		};
+		const dismissBackdrop = (event: MouseEvent) => {
+			if (backdropClick && event.target === element) pairing.cancel();
+			backdropClick = false;
+		};
+		element.addEventListener("pointerdown", onPointerDown);
+		element.addEventListener("pointerup", onPointerUp);
 		element.addEventListener("click", dismissBackdrop);
-		return () => element.removeEventListener("click", dismissBackdrop);
+		return () => {
+			element.removeEventListener("pointerdown", onPointerDown);
+			element.removeEventListener("pointerup", onPointerUp);
+			element.removeEventListener("click", dismissBackdrop);
+		};
 	}, [pairing]);
 	if (!source) return null;
 	return (
