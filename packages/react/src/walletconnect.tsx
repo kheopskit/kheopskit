@@ -39,61 +39,73 @@ export type WalletConnectDialogClassNames = {
 const classes = (...names: (string | undefined | false)[]) =>
 	names.filter(Boolean).join(" ") || undefined;
 
-// Let app classes override appearance even when the dialog mounts after app CSS.
-const styles = `
-dialog:where(.kheopskit-wc) {
+// Preserve specificity against global resets for existing consumers. When an app
+// supplies part classes, let a single class override the injected appearance.
+const dialogStyles = (custom: boolean) => {
+	const root = custom
+		? ":where(.kheopskit-wc-custom)"
+		: ".kheopskit-wc-default";
+	const dialog = custom ? `dialog${root}` : root;
+	const part = (selector: string, tag = "") =>
+		custom ? `${tag}:where(${selector})` : selector;
+	return `
+${dialog} {
 	color-scheme:light dark; color:var(--kk-wc-text, CanvasText);
 	background:var(--kk-wc-background,Canvas); border:1px solid color-mix(in srgb,currentColor 15%,transparent);
 	width:min(92vw,22rem); max-height:92dvh; overflow:auto; box-sizing:border-box;
 	margin:auto; padding:0; border-radius:1rem; text-align:center; pointer-events:auto;
 	font:normal .9rem/1.45 system-ui,sans-serif;
 }
-dialog:where(.kheopskit-wc)::backdrop { background:rgb(0 0 0 / 65%) }
-:where(.kheopskit-wc) section {
+${dialog}::backdrop { background:rgb(0 0 0 / 65%) }
+${root} section {
 	--space:1.5rem; position:relative; display:flex; flex-direction:column; gap:1rem;
 	padding:var(--space); box-sizing:border-box;
 }
-:where(.kheopskit-wc) h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
-:where(.kheopskit-wc) p { margin:0 }
-:where(.kheopskit-wc) div:where(.code) {
+${root} h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
+${root} p { margin:0 }
+${root} ${part(".code", "div")} {
 	display:grid; place-items:center; width:min(100%,16rem); aspect-ratio:1; margin-inline:auto;
 	background:white; border-radius:.75rem; overflow:hidden;
 }
-:where(.kheopskit-wc) div:where(.code) svg { display:block; width:100%; height:100% }
-:where(.kheopskit-wc) div:where(.loading)::after {
+${root} ${part(".code", "div")} svg { display:block; width:100%; height:100% }
+${root} ${part(".loading", "div")}::after {
 	content:""; width:1.75rem; aspect-ratio:1; border-radius:50%;
 	border:3px solid #e2e8f0; border-top-color:var(--kk-wc-accent,#165bcc);
 }
 @media (prefers-reduced-motion:no-preference) {
-	:where(.kheopskit-wc) div:where(.loading)::after { animation:kk-wc-spin .8s linear infinite }
+	${root} ${part(".loading", "div")}::after { animation:kk-wc-spin .8s linear infinite }
 }
 @keyframes kk-wc-spin { to { transform:rotate(1turn) } }
-:where(.kheopskit-wc) div:where(.code[role=alert]) { background:transparent }
-:where(.kheopskit-wc) p:where(.reserved) { visibility:hidden }
-:where(.kheopskit-wc) :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
+${root} ${part(".code[role=alert]", "div")} { background:transparent }
+${root} ${part(".reserved", "p")} { visibility:hidden }
+${root} :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
 @media (max-height:680px) {
-	:where(.kheopskit-wc) section { --space:1rem; gap:.625rem }
+	${root} section { --space:1rem; gap:.625rem }
 }
-:where(.kheopskit-wc) :is(button,a) {
+${root} :is(button,a) {
 	display:block; box-sizing:border-box; border-radius:.5rem; cursor:pointer; padding:.625rem;
 	background:none; color:inherit; font:inherit; font-weight:500; text-decoration:none;
 	border:1px solid color-mix(in srgb,currentColor 22%,transparent)
 }
-:where(.kheopskit-wc) :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
-:where(.kheopskit-wc) button:where(.close) {
+${root} :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
+${root} ${part("button.close", "button")} {
 	position:absolute; top:calc(var(--space) - .375rem); right:.625rem;
 	display:grid; place-items:center; width:2.5rem; height:2.5rem;
 	padding:0; border:0; border-radius:50%;
 }
-:where(.kheopskit-wc) :is(a, span:where(.touch), button:where(.touch)) { display:none }
+${root} a, ${root} ${part(".touch", "span")}, ${root} ${part("button.touch", "button")} { display:none }
 @media (pointer:coarse) {
-	:where(.kheopskit-wc) span:where(.scan) { display:none }
-	:where(.kheopskit-wc) span:where(.touch) { display:inline }
-	:where(.kheopskit-wc) button:where(.touch) { display:block }
-	:where(.kheopskit-wc) a { display:block; background:var(--kk-wc-accent,#165bcc); color:var(--kk-wc-accent-foreground,white) }
+	${root} ${part(".scan", "span")} { display:none }
+	${root} ${part(".touch", "span")} { display:inline }
+	${root} ${part("button.touch", "button")} { display:block }
+	${root} a { display:block; background:var(--kk-wc-accent,#165bcc); color:var(--kk-wc-accent-foreground,white) }
 }
-:where(.kheopskit-wc) :is(button,a):where(:hover) { background:color-mix(in srgb,currentColor 10%,transparent) }
+${root} :is(button,a)${part(":hover")} { background:color-mix(in srgb,currentColor 10%,transparent) }
 `;
+};
+
+const defaultStyles = dialogStyles(false);
+const customStyles = dialogStyles(true);
 
 const LoadingCode = ({
 	classNames,
@@ -191,7 +203,7 @@ const PairingContent = ({
 
 export const WalletConnectDialog = ({
 	className,
-	classNames = {},
+	classNames,
 	cancelOnUnmount = false,
 }: {
 	className?: string;
@@ -280,26 +292,30 @@ export const WalletConnectDialog = ({
 		<dialog
 			ref={dialog}
 			aria-label="WalletConnect"
-			className={classes("kheopskit-wc", className)}
+			className={classes(
+				"kheopskit-wc",
+				classNames ? "kheopskit-wc-custom" : "kheopskit-wc-default",
+				className,
+			)}
 			data-state={
 				pairing?.status === "connecting" ? "loading" : pairing?.status
 			}
 			onCancel={() => pairing?.cancel()}
 		>
 			{pairing && (
-				<section className={classNames.content}>
-					<style>{styles}</style>
-					<h2 className={classNames.title} tabIndex={-1}>
+				<section className={classNames?.content}>
+					<style>{classNames ? customStyles : defaultStyles}</style>
+					<h2 className={classNames?.title} tabIndex={-1}>
 						WalletConnect
 					</h2>
 					<button
-						className={classes("close", classNames.closeButton)}
+						className={classes("close", classNames?.closeButton)}
 						type="button"
 						aria-label="Close"
 						onClick={pairing.cancel}
 					>
 						<svg
-							className={classNames.closeIcon}
+							className={classNames?.closeIcon}
 							aria-hidden="true"
 							width="20"
 							height="20"
@@ -315,7 +331,7 @@ export const WalletConnectDialog = ({
 					<PairingContent
 						key={pairing.status === "pending" ? pairing.uri : pairing.status}
 						pairing={pairing}
-						classNames={classNames}
+						classNames={classNames ?? {}}
 					/>
 				</section>
 			)}

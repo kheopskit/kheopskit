@@ -144,6 +144,10 @@ The dialog has `data-state="loading"` while connecting, `pending` once the
 pairing link is available (the QR renderer may still be loading), and `error`
 on failure. The attribute is absent when idle.
 
+Passing `classNames` lowers the specificity of the dialog's appearance rules
+so a single class can override them. Omitting it preserves the original
+specificity, including when using only `className` and CSS variables.
+
 Use unlayered CSS for overrides. The built-in CSS is unlayered, so utilities in
 a CSS layer such as Tailwind's `utilities` layer can still lose to the defaults.
 With Tailwind, you can use `@apply` in an unlayered class rule.

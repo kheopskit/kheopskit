@@ -159,6 +159,24 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	expect(dialog).not.toHaveAttribute("data-state");
 });
 
+it("lets part classes override defaults without weakening uncustomized dialogs", () => {
+	const { pairing$, config } = setup();
+	const view = (custom: boolean) => (
+		<KheopskitProvider config={config}>
+			<style>{".code { display: flex } .preview { display: block }"}</style>
+			<WalletConnectDialog
+				classNames={custom ? { qrCode: "preview" } : undefined}
+			/>
+		</KheopskitProvider>
+	);
+	const { rerender } = render(view(false));
+	act(() => pairing$.next({ status: "connecting", cancel: vi.fn() }));
+	const code = screen.getByRole("status");
+	expect(getComputedStyle(code).display).toBe("grid");
+	rerender(view(true));
+	expect(getComputedStyle(code).display).toBe("block");
+});
+
 it("keeps the pending pairing when a drag crosses the dialog boundary", async () => {
 	const { pairing$, config } = setup();
 	const cancel = vi.fn(() => pairing$.next(null));
