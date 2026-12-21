@@ -39,6 +39,11 @@ export type WalletConnectDialogClassNames = {
 const classes = (...names: (string | undefined | false)[]) =>
 	names.filter(Boolean).join(" ") || undefined;
 
+// Existing apps may target the original short names. Only expose those aliases
+// when the app hasn't opted into the lower-specificity part styles.
+const partClass = (name: string, classNames?: WalletConnectDialogClassNames) =>
+	classNames ? `kk-wc-${name}` : `kk-wc-${name} ${name}`;
+
 // Preserve specificity against global resets for existing consumers. When an app
 // supplies part classes, let a single class override the injected appearance.
 const dialogStyles = (custom: boolean) => {
@@ -63,21 +68,21 @@ ${root} section {
 }
 ${root} h2 { font-size:1.25rem; font-weight:600; letter-spacing:-.02em; margin:0; outline:none }
 ${root} p { margin:0 }
-${root} ${part(".code", "div")} {
+${root} ${part(".kk-wc-code", "div")} {
 	display:grid; place-items:center; width:min(100%,16rem); aspect-ratio:1; margin-inline:auto;
 	background:white; border-radius:.75rem; overflow:hidden;
 }
-${root} ${part(".code", "div")} svg { display:block; width:100%; height:100% }
-${root} ${part(".loading", "div")}::after {
+${root} ${part(".kk-wc-code", "div")} svg { display:block; width:100%; height:100% }
+${root} ${part(".kk-wc-loading", "div")}::after {
 	content:""; width:1.75rem; aspect-ratio:1; border-radius:50%;
 	border:3px solid #e2e8f0; border-top-color:var(--kk-wc-accent,#165bcc);
 }
 @media (prefers-reduced-motion:no-preference) {
-	${root} ${part(".loading", "div")}::after { animation:kk-wc-spin .8s linear infinite }
+	${root} ${part(".kk-wc-loading", "div")}::after { animation:kk-wc-spin .8s linear infinite }
 }
 @keyframes kk-wc-spin { to { transform:rotate(1turn) } }
-${root} ${part(".code[role=alert]", "div")} { background:transparent }
-${root} ${part(".reserved", "p")} { visibility:hidden }
+${root} ${part(".kk-wc-code[role=alert]", "div")} { background:transparent }
+${root} ${part(".kk-wc-reserved", "p")} { visibility:hidden }
 ${root} :is(button:disabled,a[aria-disabled=true]) { opacity:.5; cursor:default; pointer-events:none }
 @media (max-height:680px) {
 	${root} section { --space:1rem; gap:.625rem }
@@ -88,19 +93,19 @@ ${root} :is(button,a) {
 	border:1px solid color-mix(in srgb,currentColor 22%,transparent)
 }
 ${root} :is(button,a):focus-visible { outline:2px solid currentColor; outline-offset:2px }
-${root} ${part("button.close", "button")} {
+${root} ${part("button.kk-wc-close", "button")} {
 	position:absolute; top:calc(var(--space) - .375rem); right:.625rem;
 	display:grid; place-items:center; width:2.5rem; height:2.5rem;
 	padding:0; border:0; border-radius:50%;
 }
 /* An action layout class such as flex must not reveal touch-only controls. */
 @media not all and (pointer:coarse) {
-	.kheopskit-wc a, .kheopskit-wc .touch, .kheopskit-wc button.touch { display:none }
+	.kheopskit-wc a, .kheopskit-wc .kk-wc-touch, .kheopskit-wc button.kk-wc-touch { display:none }
 }
 @media (pointer:coarse) {
-	.kheopskit-wc .scan { display:none }
-	${root} ${part(".touch", "span")} { display:inline }
-	${root} ${part("button.touch", "button")} { display:block }
+	.kheopskit-wc .kk-wc-scan { display:none }
+	${root} ${part(".kk-wc-touch", "span")} { display:inline }
+	${root} ${part("button.kk-wc-touch", "button")} { display:block }
 	${root} a { display:block; background:var(--kk-wc-accent,#165bcc); color:var(--kk-wc-accent-foreground,white) }
 }
 ${root} :is(button,a)${part(":hover")} { background:color-mix(in srgb,currentColor 10%,transparent) }
@@ -113,10 +118,15 @@ const customStyles = dialogStyles(true);
 const LoadingCode = ({
 	classNames,
 }: {
-	classNames: WalletConnectDialogClassNames;
+	classNames?: WalletConnectDialogClassNames;
 }) => (
 	<div
-		className={classes("code loading", classNames.qrCode, classNames.loading)}
+		className={classes(
+			partClass("code", classNames),
+			partClass("loading", classNames),
+			classNames?.qrCode,
+			classNames?.loading,
+		)}
 		role="status"
 		aria-label="Preparing code"
 	/>
@@ -127,7 +137,7 @@ const PairingContent = ({
 	classNames,
 }: {
 	pairing: WalletConnectPairing;
-	classNames: WalletConnectDialogClassNames;
+	classNames?: WalletConnectDialogClassNames;
 }) => {
 	const uri = pairing.status === "pending" ? pairing.uri : undefined;
 	const error = pairing.status === "error" ? pairing : undefined;
@@ -143,20 +153,33 @@ const PairingContent = ({
 	};
 	return (
 		<>
-			<p className={classes(error && "reserved", classNames.instructions)}>
-				<span className="scan">Scan this code with your mobile wallet.</span>
-				<span className="touch">
+			<p
+				className={classes(
+					error && partClass("reserved", classNames),
+					classNames?.instructions,
+				)}
+			>
+				<span className={partClass("scan", classNames)}>
+					Scan this code with your mobile wallet.
+				</span>
+				<span className={partClass("touch", classNames)}>
 					Open your wallet or paste the link into its WalletConnect scanner.
 				</span>
 			</p>
 			{error ? (
 				<>
-					<div className={classes("code", classNames.error)} role="alert">
+					<div
+						className={classes(
+							partClass("code", classNames),
+							classNames?.error,
+						)}
+						role="alert"
+					>
 						{messages[error.reason]}
 					</div>
 					<button
 						type="button"
-						className={classes(classNames.action, classNames.retryButton)}
+						className={classes(classNames?.action, classNames?.retryButton)}
 						onClick={error.retry}
 					>
 						{error.reason === "expired" ? "New code" : "Try again"}
@@ -166,7 +189,12 @@ const PairingContent = ({
 				<>
 					{uri ? (
 						<Suspense fallback={<LoadingCode classNames={classNames} />}>
-							<div className={classes("code", classNames.qrCode)}>
+							<div
+								className={classes(
+									partClass("code", classNames),
+									classNames?.qrCode,
+								)}
+							>
 								<QR
 									value={uri}
 									size={256}
@@ -179,7 +207,10 @@ const PairingContent = ({
 						<LoadingCode classNames={classNames} />
 					)}
 					<a
-						className={classes(classNames.action, classNames.openWalletButton)}
+						className={classes(
+							classNames?.action,
+							classNames?.openWalletButton,
+						)}
 						href={uri}
 						aria-disabled={!uri}
 					>
@@ -190,9 +221,9 @@ const PairingContent = ({
 			<button
 				type="button"
 				className={classes(
-					error && "touch",
-					classNames.action,
-					classNames.copyButton,
+					error && partClass("touch", classNames),
+					classNames?.action,
+					classNames?.copyButton,
 				)}
 				disabled={!uri}
 				onClick={copy}
@@ -312,7 +343,10 @@ export const WalletConnectDialog = ({
 						WalletConnect
 					</h2>
 					<button
-						className={classes("close", classNames?.closeButton)}
+						className={classes(
+							partClass("close", classNames),
+							classNames?.closeButton,
+						)}
 						type="button"
 						aria-label="Close"
 						onClick={pairing.cancel}
@@ -334,7 +368,7 @@ export const WalletConnectDialog = ({
 					<PairingContent
 						key={pairing.status === "pending" ? pairing.uri : pairing.status}
 						pairing={pairing}
-						classNames={classNames ?? {}}
+						classNames={classNames}
 					/>
 				</section>
 			)}

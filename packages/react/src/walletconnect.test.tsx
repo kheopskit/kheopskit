@@ -130,7 +130,7 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	expect(heading.parentElement).toHaveClass("panel");
 	expect(heading).toHaveClass("heading");
 	const close = screen.getByRole("button", { name: "Close" });
-	expect(close).toHaveClass("close", "dismiss");
+	expect(close).toHaveClass("dismiss");
 	expect(close).not.toHaveClass("pill");
 	expect(close.querySelector("svg")).toHaveClass("icon");
 	expect(screen.getByRole("status")).toHaveClass("frame", "spinner");
@@ -157,7 +157,7 @@ it("applies shared and per-part classes through the pairing states", async () =>
 	expect(screen.getByRole("alert")).toHaveClass("message");
 	expect(screen.getByRole("alert")).not.toHaveClass("frame");
 	expect(screen.getByText("New code")).toHaveClass("pill", "retry");
-	expect(screen.getByText("Copy link")).toHaveClass("touch", "pill", "copy");
+	expect(screen.getByText("Copy link")).toHaveClass("pill", "copy");
 	expect(screen.getByText("New code")).toHaveStyle({ display: "flex" });
 	expect(screen.getByText("Copy link")).not.toBeVisible();
 	act(() => pairing$.next(null));
@@ -168,7 +168,11 @@ it("lets part classes override defaults without weakening uncustomized dialogs",
 	const { pairing$, config } = setup();
 	const view = (custom: boolean) => (
 		<KheopskitProvider config={config}>
-			<style>{".code { display: flex } .preview { display: block }"}</style>
+			<style>
+				{
+					".preview { display: block } .code { display: flex } .close { position: static }"
+				}
+			</style>
 			<WalletConnectDialog
 				classNames={custom ? { qrCode: "preview" } : undefined}
 			/>
@@ -177,8 +181,12 @@ it("lets part classes override defaults without weakening uncustomized dialogs",
 	const { rerender } = render(view(false));
 	act(() => pairing$.next({ status: "connecting", cancel: vi.fn() }));
 	const code = screen.getByRole("status");
+	const close = screen.getByRole("button", { name: "Close" });
+	expect(code).toHaveClass("code", "loading");
+	expect(close).toHaveClass("close");
 	expect(getComputedStyle(code).display).toBe("grid");
 	rerender(view(true));
+	expect(getComputedStyle(close).position).toBe("absolute");
 	expect(getComputedStyle(code).display).toBe("block");
 });
 

@@ -150,9 +150,10 @@ on failure. The attribute is absent when idle.
 Passing `classNames` lowers the specificity of the dialog's appearance rules
 so a single class can override them. Omitting it preserves the original
 specificity, including when using only `className` and CSS variables.
-When using `classNames`, check for global styles on common classes like
-`.code` and `.close`. If a CSS reset overrides the hover background, set
-your own hover styles on the actions and close button.
+When migrating, replace selectors like `.code` and `.close` with `qrCode`
+and `closeButton`. The old classes are absent when you pass `classNames`.
+If a CSS reset overrides the hover background, set your own hover styles
+on the actions and close button.
 
 Use unlayered CSS for overrides. The built-in CSS is unlayered, so utilities in
 a CSS layer such as Tailwind's `utilities` layer can still lose to the defaults.
