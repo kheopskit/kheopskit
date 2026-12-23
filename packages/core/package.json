@@ -143,16 +143,16 @@
 		"@scure/base": "^2.5.1"
 	},
 	"devDependencies": {
-		"@solana/kit": "^8.6.0",
+		"@solana/kit": "^8.7.0",
 		"@solana/wallet-standard-features": "^1.5.0",
 		"@wallet-standard/app": "^1.1.1",
 		"@wallet-standard/base": "^1.1.1",
 		"@wallet-standard/features": "^1.1.1",
-		"@walletconnect/universal-provider": "^2.26.1",
+		"@walletconnect/universal-provider": "^2.26.2",
 		"mipd": "^0.0.7",
-		"polkadot-api": "^3.3.1",
+		"polkadot-api": "^3.3.2",
 		"rxjs": "^7.8.2",
-		"viem": "^2.58.13"
+		"viem": "^2.58.14"
 	},
 	"tsdown": {
 		"entry": [

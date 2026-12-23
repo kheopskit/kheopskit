@@ -14,3 +14,7 @@ permissions:
     skills: false
 
 minimumReleaseAge: 4320
+
+overrides:
+  # GHSA-mc5p-3gj7-h877: @walletconnect/core and @walletconnect/universal-provider pin 1.45.1
+  es-toolkit@1.45.1: 1.53.1
