@@ -285,9 +285,6 @@ importers:
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
-      mipd:
-        specifier: ^0.0.7
-        version: 0.0.7(typescript@7.1.2)
       next:
         specifier: ^16.5.3
         version: 16.5.3(@babel/core@7.29.19)(@playwright/test@1.66.1)(@types/node@24.19.5)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -394,9 +391,6 @@ importers:
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
-      mipd:
-        specifier: ^0.0.7
-        version: 0.0.7(typescript@7.1.2)
       next-themes:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -500,9 +494,6 @@ importers:
       lucide-react:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
-      mipd:
-        specifier: ^0.0.7
-        version: 0.0.7(typescript@7.1.2)
       next-themes:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -586,9 +577,6 @@ importers:
       '@walletconnect/universal-provider':
         specifier: ^2.26.2
         version: 2.26.2(typescript@7.1.2)(zod@4.6.7)
-      mipd:
-        specifier: ^0.0.7
-        version: 0.0.7(typescript@7.1.2)
       polkadot-api:
         specifier: ^3.3.2
         version: 3.3.2(esbuild@0.28.2)(rxjs@7.8.2)

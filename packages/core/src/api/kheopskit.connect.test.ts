@@ -1,6 +1,5 @@
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet as WalletStandardWallet } from "@wallet-standard/base";
-import { announceProvider, type EIP6963ProviderDetail } from "mipd";
 import { BehaviorSubject, firstValueFrom, map, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -8,6 +7,7 @@ import {
 	clearCachedObservablesByPrefix,
 } from "../utils/getCachedObservable";
 import type { WalletId } from "../utils/WalletId";
+import { announceProvider } from "./ethereum/announceProvider";
 import { ethereum } from "./ethereum/plugin";
 import {
 	createInjectedWallets$,
@@ -145,7 +145,7 @@ const installFakeEthereumProvider = ({
 	};
 	const unannounce = announceProvider({
 		info: { uuid, name: `Fake ${rdns}`, icon: "data:image/svg+xml,", rdns },
-		provider: provider as unknown as EIP6963ProviderDetail["provider"],
+		provider,
 	});
 	const installed = {
 		walletId,

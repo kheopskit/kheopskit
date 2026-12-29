@@ -25,7 +25,6 @@ const distDir = join(__dirname, "..", "packages", "core", "dist");
 const RULES = {
 	index: [
 		"viem",
-		"mipd",
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",
@@ -33,7 +32,6 @@ const RULES = {
 	],
 	polkadot: [
 		"viem",
-		"mipd",
 		"@solana/kit",
 		"@wallet-standard/app",
 		"@walletconnect/universal-provider",
@@ -44,18 +42,16 @@ const RULES = {
 		"polkadot-api",
 		"@walletconnect/universal-provider",
 	],
-	solana: ["viem", "mipd", "polkadot-api", "@walletconnect/universal-provider"],
+	solana: ["viem", "polkadot-api", "@walletconnect/universal-provider"],
 	internal: ["@walletconnect/universal-provider"],
 	walletconnect: [
 		"viem",
-		"mipd",
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",
 	],
 	testing: [
 		"viem",
-		"mipd",
 		"@solana/kit",
 		"@wallet-standard/app",
 		"polkadot-api",

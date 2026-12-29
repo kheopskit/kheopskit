@@ -31,7 +31,7 @@ optional peer dependency, so install only what you use:
 pnpm add @kheopskit/core rxjs
 
 pnpm add polkadot-api                                            # Polkadot
-pnpm add viem mipd                                               # Ethereum
+pnpm add viem                                                    # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
 pnpm add @walletconnect/universal-provider                       # WalletConnect (optional)
 ```
@@ -173,7 +173,7 @@ is not listed until the next run, usually on the next page load.
 Kheopskit has no `refreshWallets()` and does not read again on focus or on
 connect. On the server it reads once and sets no timer.
 
-Ethereum (EIP-6963, through `mipd`) and Solana (Wallet Standard) wallets
+Ethereum (EIP-6963) and Solana (Wallet Standard) wallets
 announce themselves with events, so those lists update whenever a wallet
 announces or unregisters.
 
