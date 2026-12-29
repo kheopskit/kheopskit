@@ -1,5 +1,11 @@
 # @kheopskit/core
 
+## 7.3.0
+
+### Minor Changes
+
+- [#277](https://github.com/kheopskit/kheopskit/pull/277) [`761f01c`](https://github.com/kheopskit/kheopskit/commit/761f01cea3430c32f5bd019f96540978183303a1) Thanks [@0xKheops](https://github.com/0xKheops)! - Ethereum wallets no longer need `mipd`. KheopsKit now discovers them itself, so `viem` is the only package to add for Ethereum. After upgrading, uninstall `mipd` if your app doesn't use it directly.
+
 ## 7.2.0
 
 ### Minor Changes
