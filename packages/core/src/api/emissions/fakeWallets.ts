@@ -1,6 +1,6 @@
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet as WalletStandardWallet } from "@wallet-standard/base";
-import { announceProvider, type EIP6963ProviderDetail } from "mipd";
+import { announceProvider } from "../ethereum/announceProvider";
 import type { PolkadotInjected } from "../polkadot/types";
 import type { WalletPlatform } from "../types";
 
@@ -383,7 +383,7 @@ export const installEthereumWallet = (
 			icon: "data:image/svg+xml,",
 			rdns,
 		},
-		provider: provider as unknown as EIP6963ProviderDetail["provider"],
+		provider,
 	});
 	return track({
 		label: `${name}/ethereum`,

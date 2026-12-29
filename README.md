@@ -31,7 +31,7 @@ Add the SDKs of the platforms you enable:
 | Platform | Plugin entry point | Install |
 |----------|--------------------|---------|
 | Polkadot | `@kheopskit/core/polkadot` | `pnpm add polkadot-api` |
-| Ethereum | `@kheopskit/core/ethereum` | `pnpm add viem mipd` |
+| Ethereum | `@kheopskit/core/ethereum` | `pnpm add viem` |
 | Solana | `@kheopskit/core/solana` | `pnpm add @solana/kit @wallet-standard/app @wallet-standard/base` |
 | WalletConnect | `@kheopskit/core/walletconnect` | `pnpm add @walletconnect/universal-provider` |
 

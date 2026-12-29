@@ -4,7 +4,7 @@
 // No network, no extension binaries — signatures are fixed test vectors.
 
 // ---------------------------------------------------------------------------
-// Ethereum — EIP-6963 provider (discovered by mipd)
+// Ethereum — EIP-6963 provider
 // ---------------------------------------------------------------------------
 
 const ETH_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";

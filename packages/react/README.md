@@ -31,7 +31,7 @@ optional peer dependency, so install only what you use:
 pnpm add @kheopskit/core @kheopskit/react rxjs
 
 pnpm add polkadot-api                                            # Polkadot
-pnpm add viem mipd                                               # Ethereum
+pnpm add viem                                                    # Ethereum
 pnpm add @solana/kit @wallet-standard/app @wallet-standard/base  # Solana
 pnpm add @walletconnect/universal-provider                       # WalletConnect (optional)
 ```

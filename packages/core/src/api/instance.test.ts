@@ -1,4 +1,3 @@
-import { announceProvider, type EIP6963ProviderDetail } from "mipd";
 import {
 	BehaviorSubject,
 	filter,
@@ -19,6 +18,7 @@ import {
 import { clearCachedObservable } from "../utils/getCachedObservable";
 import type { WalletId } from "../utils/WalletId";
 import type { KheopskitError } from "./errors";
+import { announceProvider } from "./ethereum/announceProvider";
 import { ethereum } from "./ethereum/plugin";
 import {
 	createInstance,
@@ -557,7 +557,7 @@ describe("waitForAccount on Ethereum, while the wallet lists no account", () => 
 				icon: "data:image/svg+xml,",
 				rdns: ETH_RDNS,
 			},
-			provider: provider as unknown as EIP6963ProviderDetail["provider"],
+			provider,
 		});
 		store = createKheopskitStore({ storage: createMemoryStorage() });
 	});

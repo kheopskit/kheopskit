@@ -1,9 +1,9 @@
-import { announceProvider, type EIP6963ProviderDetail } from "mipd";
 import { firstValueFrom, of } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cachedAccountOf, cachedWalletOf } from "../testing/cachedState";
 import { setCachedIcons } from "../utils/iconCache";
 import { WALLET_CONNECT_WALLET_ID, type WalletId } from "../utils/WalletId";
+import { announceProvider } from "./ethereum/announceProvider";
 import { ethereum } from "./ethereum/plugin";
 import { getHydratedSnapshot } from "./hydration";
 import { kheopskitRun$ } from "./kheopskit";
@@ -332,7 +332,7 @@ describe("cached state of platforms the config does not enable", () => {
 					request,
 					on: () => {},
 					removeListener: () => {},
-				} as unknown as EIP6963ProviderDetail["provider"],
+				},
 			});
 			const store = seedStore();
 			store.rememberWallet(metamask.id);
